@@ -33,12 +33,8 @@ bench:
 	$(DART) run bench/fst_benchmark.dart
 
 native:
-	@if [ -d native ]; then \
-		mkdir -p build/native && \
-		cd build/native && \
-		cmake ../../native && \
-		make; \
-	fi
+	cmake -S native -B build/native
+	cmake --build build/native
 
 python-test:
 	@if [ -d clients/python ]; then \
