@@ -37,9 +37,7 @@ native:
 	cmake --build build/native
 
 python-test:
-	@if [ -d clients/python ]; then \
-		pytest clients/python/tests; \
-	fi
+	cd clients/python && $(PYTHON) -m unittest discover -s tests
 
 clean:
 	rm -rf build/
