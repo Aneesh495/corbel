@@ -25,7 +25,9 @@ class StreamingBulkIndexer:
         for item in actions:
             op_type = item.get("_op_type") or item.get("action") or "index"
             index_name = item.get("_index") or item.get("index")
-            doc_id = item.get("_id") or item.get("id")
+            doc_id = item.get("_id")
+            if doc_id is None:
+                doc_id = item.get("id")
 
             meta: Dict[str, Any] = {}
             if index_name: meta["_index"] = index_name
@@ -33,7 +35,11 @@ class StreamingBulkIndexer:
 
             lines.append(json.dumps({op_type: meta}))
             if op_type != "delete":
-                source = item.get("_source") or item.get("document") or {}
+                source = item.get("_source")
+                if source is None:
+                    source = item.get("document")
+                if source is None:
+                    source = {}
                 lines.append(json.dumps(source))
 
         return "\n".join(lines) + "\n"
