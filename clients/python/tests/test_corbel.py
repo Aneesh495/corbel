@@ -175,5 +175,18 @@ class TestCorbelClient(unittest.TestCase):
         spell_res = client.spellcheck("my_index", "neral netwrk")
         self.assertEqual(spell_res["correction"], "neural network")
 
+class TestBulkBatchSize(unittest.TestCase):
+    def test_chunk_requires_a_positive_integer_size(self):
+        from corbel.bulk import StreamingBulkIndexer
+
+        helper = StreamingBulkIndexer(chunk_size=2)
+        self.assertEqual(list(helper.chunk(iter(range(5)))), [[0, 1], [2, 3], [4]])
+        self.assertEqual(list(helper.chunk(iter(range(5)), 3)), [[0, 1, 2], [3, 4]])
+        for invalid in (0, -1, 1.5, True):
+            with self.subTest(size=invalid), self.assertRaisesRegex(ValueError, "positive integer"):
+                list(helper.chunk(iter(range(5)), invalid))
+        with self.assertRaisesRegex(ValueError, "positive integer"):
+            list(StreamingBulkIndexer(0).chunk(iter(range(5))))
+
 if __name__ == "__main__":
     unittest.main()

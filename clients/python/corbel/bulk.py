@@ -9,7 +9,9 @@ class StreamingBulkIndexer:
 
     def chunk(self, items: Iterable[Any], batch_size: Optional[int] = None) -> Iterable[List[Any]]:
         """Yields successive slices of [items] of length [batch_size]."""
-        size = batch_size or self.chunk_size
+        size = self.chunk_size if batch_size is None else batch_size
+        if isinstance(size, bool) or not isinstance(size, int) or size < 1:
+            raise ValueError("batch size must be a positive integer")
         batch: List[Any] = []
         for item in items:
             batch.append(item)
