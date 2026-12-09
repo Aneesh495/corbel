@@ -111,6 +111,17 @@ class TestQueryBuilder(unittest.TestCase):
         self.assertEqual(fs["function_score"]["max_boost"], 10.0)
         self.assertEqual(fs["function_score"]["min_score"], 0.5)
 
+    def test_bool_build_returns_independent_query_snapshots(self):
+        original_clause = {"term": {"field": "status", "value": "open"}}
+        builder = Query.bool().must(original_clause)
+        first = builder.build()
+        builder.must(Query.term("status", "ready"))
+        self.assertEqual(len(first["bool"]["must"]), 1)
+
+        first["bool"]["must"][0]["term"]["value"] = "changed"
+        self.assertEqual(original_clause["term"]["value"], "open")
+        self.assertEqual(builder.build()["bool"]["must"][0]["term"]["value"], "open")
+
     def test_bool_query_builder(self):
         bq = (
             Query.bool()

@@ -1,3 +1,4 @@
+from copy import deepcopy
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 class Query:
@@ -229,4 +230,4 @@ class BoolQueryBuilder:
         if self._must_not: res["must_not"] = self._must_not
         if self._minimum_should_match > 0:
             res["minimum_should_match"] = self._minimum_should_match
-        return {"bool": res}
+        return {"bool": deepcopy(res)}
