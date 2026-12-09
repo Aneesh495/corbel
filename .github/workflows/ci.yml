@@ -45,3 +45,16 @@ jobs:
         run: |
           cd clients/python
           python -m unittest discover -s tests
+      - name: Verify the installed SDK distribution
+        working-directory: clients/python
+        run: |
+          python -m venv "$RUNNER_TEMP/corbel-build"
+          "$RUNNER_TEMP/corbel-build/bin/python" -m pip install build
+          "$RUNNER_TEMP/corbel-build/bin/python" -m build --wheel --outdir "$RUNNER_TEMP/corbel-dist"
+          python -m venv "$RUNNER_TEMP/corbel-installed"
+          installed="$RUNNER_TEMP/corbel-installed/bin/python"
+          "$installed" -m pip install --no-index --no-deps "$RUNNER_TEMP"/corbel-dist/*.whl
+          cp -r tests "$RUNNER_TEMP/corbel-tests"
+          cd "$RUNNER_TEMP"
+          "$installed" -I -m unittest discover -s corbel-tests
+          "$installed" -I -c 'from importlib.metadata import files; assert any(p.name == "LICENSE" and p.locate().is_file() for p in files("corbel-client"))'
