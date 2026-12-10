@@ -42,5 +42,5 @@ python-test:
 clean:
 	rm -rf build/
 	rm -rf .dart_tool/
-	rm -rf data/
+	# data/ can hold a persistent server index; keep it across rebuilds.
 	rm -rf tmp/
