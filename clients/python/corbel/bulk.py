@@ -35,13 +35,13 @@ class StreamingBulkIndexer:
             if index_name: meta["_index"] = index_name
             if doc_id is not None: meta["_id"] = str(doc_id)
 
-            lines.append(json.dumps({op_type: meta}))
+            lines.append(json.dumps({op_type: meta}, allow_nan=False))
             if op_type != "delete":
                 source = item.get("_source")
                 if source is None:
                     source = item.get("document")
                 if source is None:
                     source = {}
-                lines.append(json.dumps(source))
+                lines.append(json.dumps(source, allow_nan=False))
 
         return "\n".join(lines) + "\n"

@@ -24,7 +24,7 @@ class CorbelClient:
 
         if data is not None:
             if isinstance(data, dict):
-                encoded_data = json.dumps(data).encode("utf-8")
+                encoded_data = json.dumps(data, allow_nan=False).encode("utf-8")
             elif isinstance(data, str):
                 encoded_data = data.encode("utf-8")
 
