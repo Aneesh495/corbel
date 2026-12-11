@@ -162,6 +162,37 @@ class TestStreamingBulkIndexer(unittest.TestCase):
 
 class TestCorbelClient(unittest.TestCase):
     @patch("urllib.request.urlopen")
+    def test_nonfinite_documents_are_rejected_before_any_request(self, mock_urlopen):
+        mock_urlopen.return_value.__enter__.return_value.read.return_value = b"{}"
+        client = CorbelClient()
+        for value in (float("nan"), float("inf"), -float("inf")):
+            document = {"title": "Reading", "measurements": [1.0, value]}
+            with self.subTest(value=value, endpoint="index"):
+                with self.assertRaisesRegex(ValueError, "JSON compliant"):
+                    client.index("readings", document)
+            with self.subTest(value=value, endpoint="bulk"):
+                with self.assertRaisesRegex(ValueError, "JSON compliant"):
+                    client.bulk([
+                        {"index": "readings", "document": {"title": "Valid first item"}},
+                        {"index": "readings", "document": document},
+                    ])
+        mock_urlopen.assert_not_called()
+
+    @patch("urllib.request.urlopen")
+    def test_finite_documents_keep_json_and_ndjson_wire_formats(self, mock_urlopen):
+        client = CorbelClient()
+        document = {"measurements": [0.0, -2.5, None]}
+        mock_urlopen.return_value.__enter__.return_value.read.return_value = b"{}"
+        client.index("readings", document)
+        self.assertEqual(json.loads(mock_urlopen.call_args.args[0].data), document)
+        client.bulk([{"index": "readings", "document": document}])
+        body = mock_urlopen.call_args.args[0].data
+        self.assertTrue(body.endswith(b"\n"))
+        self.assertEqual([json.loads(line) for line in body.splitlines()], [
+            {"index": {"_index": "readings"}}, document,
+        ])
+
+    @patch("urllib.request.urlopen")
     def test_ping_and_cluster_health(self, mock_urlopen):
         # Mock ping response
         mock_resp = MagicMock()
