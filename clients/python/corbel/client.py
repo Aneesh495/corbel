@@ -43,7 +43,8 @@ class CorbelClient:
                 body = resp.read().decode("utf-8")
                 return json.loads(body) if body.strip() else {}
         except urllib.error.HTTPError as e:
-            err_body = e.read().decode("utf-8")
+            with e:
+                err_body = e.read().decode("utf-8", errors="replace")
             try:
                 err_json = json.loads(err_body)
                 raise RuntimeError(f"Corbel HTTP {e.code}: {err_json}") from e
