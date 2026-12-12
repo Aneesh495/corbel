@@ -1,6 +1,7 @@
 import io
 import json
 import unittest
+import urllib.error
 from unittest.mock import MagicMock, patch
 
 from corbel import CorbelClient, Query, StreamingBulkIndexer
@@ -191,6 +192,18 @@ class TestCorbelClient(unittest.TestCase):
         self.assertEqual([json.loads(line) for line in body.splitlines()], [
             {"index": {"_index": "readings"}}, document,
         ])
+
+    @patch("urllib.request.urlopen")
+    def test_proxy_error_preserves_http_status_and_closes_body(self, mock_urlopen):
+        body = io.BytesIO(b"upstream caf\xe9 unavailable")
+        failure = urllib.error.HTTPError(
+            "http://localhost:9200/", 503, "Service Unavailable", {}, body
+        )
+        mock_urlopen.side_effect = failure
+        with self.assertRaisesRegex(RuntimeError, "Corbel HTTP 503: upstream .* unavailable") as caught:
+            CorbelClient().ping()
+        self.assertIs(caught.exception.__cause__, failure)
+        self.assertTrue(body.closed)
 
     @patch("urllib.request.urlopen")
     def test_ping_and_cluster_health(self, mock_urlopen):
