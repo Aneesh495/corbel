@@ -19,6 +19,17 @@ class CorbelClient:
         data: Optional[Union[Dict[str, Any], str]] = None,
         content_type: str = "application/json",
     ) -> Dict[str, Any]:
+        body = self._request_text(method, path, data, content_type)
+        return json.loads(body) if body.strip() else {}
+
+    def _request_text(
+        self,
+        method: str,
+        path: str,
+        data: Optional[Union[Dict[str, Any], str]] = None,
+        content_type: str = "application/json",
+        accept: str = "application/json",
+    ) -> str:
         url = f"{self.base_url}/{path.lstrip('/')}"
         encoded_data = None
 
@@ -33,15 +44,14 @@ class CorbelClient:
             data=encoded_data,
             headers={
                 "Content-Type": content_type,
-                "Accept": "application/json",
+                "Accept": accept,
             },
             method=method.upper(),
         )
 
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                body = resp.read().decode("utf-8")
-                return json.loads(body) if body.strip() else {}
+                return resp.read().decode("utf-8")
         except urllib.error.HTTPError as e:
             with e:
                 err_body = e.read().decode("utf-8", errors="replace")
@@ -57,8 +67,9 @@ class CorbelClient:
     def cluster_health(self) -> Dict[str, Any]:
         return self._request("GET", "/_cluster/health")
 
-    def metrics(self) -> Dict[str, Any]:
-        return self._request("GET", "/_metrics")
+    def metrics(self) -> str:
+        """Return the raw Prometheus exposition text."""
+        return self._request_text("GET", "/_metrics", accept="text/plain")
 
     def list_indices(self) -> List[Dict[str, Any]]:
         res = self._request("GET", "/_cat/indices")
