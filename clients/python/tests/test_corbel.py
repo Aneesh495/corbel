@@ -206,6 +206,15 @@ class TestCorbelClient(unittest.TestCase):
         self.assertTrue(body.closed)
 
     @patch("urllib.request.urlopen")
+    def test_metrics_returns_prometheus_text_without_json_parsing(self, mock_urlopen):
+        scrape = "# HELP corbel_docs Total docs\n# TYPE corbel_docs gauge\ncorbel_docs 2\n"
+        mock_urlopen.return_value.__enter__.return_value.read.return_value = scrape.encode("utf-8")
+        self.assertEqual(CorbelClient().metrics(), scrape)
+        request = mock_urlopen.call_args.args[0]
+        self.assertTrue(request.full_url.endswith("/_metrics"))
+        self.assertEqual(request.get_header("Accept"), "text/plain")
+
+    @patch("urllib.request.urlopen")
     def test_ping_and_cluster_health(self, mock_urlopen):
         # Mock ping response
         mock_resp = MagicMock()
