@@ -252,5 +252,18 @@ class TestBulkBatchSize(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "positive integer"):
             list(StreamingBulkIndexer(0).chunk(iter(range(5))))
 
+class TestUnsupportedBulkAction(unittest.TestCase):
+    @patch("urllib.request.urlopen")
+    def test_unsupported_bulk_action_is_rejected_before_any_request(self, mock_urlopen):
+        mock_urlopen.return_value.__enter__.return_value.read.return_value = b'{"errors":false,"items":[]}'
+        client = CorbelClient()
+        with self.assertRaisesRegex(ValueError, "unsupported bulk action: 'update'"):
+            client.bulk([
+                {"index": "articles", "document": {"title": "First"}},
+                {"_op_type": "update", "index": "articles", "id": "1",
+                 "document": {"title": "Changed"}},
+            ])
+        mock_urlopen.assert_not_called()
+
 if __name__ == "__main__":
     unittest.main()
