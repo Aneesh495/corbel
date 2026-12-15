@@ -103,12 +103,12 @@ class CorbelClient:
         query: Union[str, Dict[str, Any]],
         size: int = 10,
     ) -> Dict[str, Any]:
-        payload: Dict[str, Any] = {"size": size}
-        if isinstance(query, str):
-            payload["query"] = query
-        else:
-            payload["query_ast"] = query
-        return self._request("POST", f"/{index}/_search", data=payload)
+        """Search using the HTTP endpoint's query-string syntax."""
+        if not isinstance(query, str):
+            raise NotImplementedError(
+                "The Corbel HTTP endpoint does not support a query AST; pass a query string"
+            )
+        return self._request("POST", f"/{index}/_search", data={"query": query, "size": size})
 
     def suggest(
         self,
