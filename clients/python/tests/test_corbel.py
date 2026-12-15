@@ -252,6 +252,24 @@ class TestBulkBatchSize(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "positive integer"):
             list(StreamingBulkIndexer(0).chunk(iter(range(5))))
 
+class TestSearchTransport(unittest.TestCase):
+    @patch("urllib.request.urlopen")
+    def test_search_does_not_send_an_unsupported_query_ast(self, mock_urlopen):
+        # The HTTP endpoint reads "query", not "query_ast", and otherwise
+        # defaults to "*". Refuse the AST before issuing that request.
+        mock_urlopen.return_value.__enter__.return_value.read.return_value = b'{"hits": {}}'
+        with self.assertRaisesRegex(NotImplementedError, "query AST"):
+            CorbelClient().search("articles", Query.term("title", "database"))
+        mock_urlopen.assert_not_called()
+
+    @patch("urllib.request.urlopen")
+    def test_query_string_is_sent_under_the_supported_key(self, mock_urlopen):
+        mock_urlopen.return_value.__enter__.return_value.read.return_value = b'{"hits": {}}'
+        self.assertEqual(CorbelClient().search("articles", "title:database", 3), {"hits": {}})
+        request = mock_urlopen.call_args.args[0]
+        self.assertEqual(json.loads(request.data), {"query": "title:database", "size": 3})
+
+
 class TestUnsupportedBulkAction(unittest.TestCase):
     @patch("urllib.request.urlopen")
     def test_unsupported_bulk_action_is_rejected_before_any_request(self, mock_urlopen):
