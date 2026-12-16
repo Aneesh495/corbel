@@ -180,6 +180,17 @@ class TestCorbelClient(unittest.TestCase):
         mock_urlopen.assert_not_called()
 
     @patch("urllib.request.urlopen")
+    def test_bulk_rejects_a_non_object_document_before_sending_the_batch(self, mock_urlopen):
+        client = CorbelClient()
+        for document in ([1, 2], "plain text", 42):
+            with self.subTest(document=document), self.assertRaisesRegex(ValueError, "JSON object"):
+                client.bulk([
+                    {"index": "articles", "document": {"title": "Valid"}},
+                    {"index": "articles", "document": document},
+                ])
+        mock_urlopen.assert_not_called()
+
+    @patch("urllib.request.urlopen")
     def test_finite_documents_keep_json_and_ndjson_wire_formats(self, mock_urlopen):
         client = CorbelClient()
         document = {"measurements": [0.0, -2.5, None]}
