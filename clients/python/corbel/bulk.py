@@ -44,6 +44,8 @@ class StreamingBulkIndexer:
                     source = item.get("document")
                 if source is None:
                     source = {}
+                if not isinstance(source, dict):
+                    raise ValueError("bulk document must be a JSON object")
                 lines.append(json.dumps(source, allow_nan=False))
 
         return "\n".join(lines) + "\n"
