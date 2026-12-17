@@ -163,6 +163,18 @@ class TestStreamingBulkIndexer(unittest.TestCase):
 
 class TestCorbelClient(unittest.TestCase):
     @patch("urllib.request.urlopen")
+    def test_document_url_preserves_spaces_and_unicode(self, mock_urlopen):
+        mock_urlopen.return_value.__enter__.return_value.read.return_value = b'{"ok":true}'
+        client = CorbelClient()
+        for call, method in ((lambda: client.index("catalog", {"value": 1}, doc_id="café notes"), "PUT"),
+                             (lambda: client.delete("catalog", "café notes"), "DELETE")):
+            with self.subTest(method=method):
+                self.assertEqual(call(), {"ok": True})
+                request = mock_urlopen.call_args.args[0]
+                self.assertEqual(request.get_method(), method)
+                self.assertEqual(request.selector, "/catalog/_doc/caf%C3%A9%20notes")
+
+    @patch("urllib.request.urlopen")
     def test_bulk_delete_requires_document_id_before_sending(self, mock_urlopen):
         client = CorbelClient()
         for action in ({"_op_type": "delete", "_index": "docs"},
