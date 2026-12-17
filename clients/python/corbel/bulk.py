@@ -32,6 +32,8 @@ class StreamingBulkIndexer:
             doc_id = item.get("_id")
             if doc_id is None:
                 doc_id = item.get("id")
+            if op_type == "delete" and (doc_id is None or str(doc_id) == ""):
+                raise ValueError("bulk delete requires a document ID")
 
             meta: Dict[str, Any] = {}
             if index_name: meta["_index"] = index_name
