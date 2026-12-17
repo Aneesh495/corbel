@@ -163,6 +163,16 @@ class TestStreamingBulkIndexer(unittest.TestCase):
 
 class TestCorbelClient(unittest.TestCase):
     @patch("urllib.request.urlopen")
+    def test_bulk_delete_requires_document_id_before_sending(self, mock_urlopen):
+        client = CorbelClient()
+        for action in ({"_op_type": "delete", "_index": "docs"},
+                       {"action": "delete", "index": "docs", "id": ""}):
+            with self.subTest(action=action):
+                with self.assertRaisesRegex(ValueError, "bulk delete requires a document ID"):
+                    client.bulk([{"_index": "docs", "_source": {"hello": "world"}}, action])
+        mock_urlopen.assert_not_called()
+
+    @patch("urllib.request.urlopen")
     def test_nonfinite_documents_are_rejected_before_any_request(self, mock_urlopen):
         mock_urlopen.return_value.__enter__.return_value.read.return_value = b"{}"
         client = CorbelClient()
