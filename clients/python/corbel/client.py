@@ -1,4 +1,5 @@
 import json
+import urllib.parse
 import urllib.request
 import urllib.error
 from typing import Any, Dict, List, Optional, Union
@@ -88,11 +89,11 @@ class CorbelClient:
         doc_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         if doc_id:
-            return self._request("PUT", f"/{index}/_doc/{doc_id}", data=document)
+            return self._request("PUT", f"/{index}/_doc/{urllib.parse.quote(str(doc_id), safe='')}", data=document)
         return self._request("POST", f"/{index}/_doc", data=document)
 
     def delete(self, index: str, doc_id: str) -> Dict[str, Any]:
-        return self._request("DELETE", f"/{index}/_doc/{doc_id}")
+        return self._request("DELETE", f"/{index}/_doc/{urllib.parse.quote(str(doc_id), safe='')}")
 
     def refresh(self, index: str) -> Dict[str, Any]:
         return self._request("POST", f"/{index}/_refresh")
