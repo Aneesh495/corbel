@@ -88,8 +88,11 @@ class CorbelClient:
         document: Dict[str, Any],
         doc_id: Optional[str] = None,
     ) -> Dict[str, Any]:
-        if doc_id:
-            return self._request("PUT", f"/{index}/_doc/{urllib.parse.quote(str(doc_id), safe='')}", data=document)
+        if doc_id is not None:
+            doc_id = str(doc_id)
+            if not doc_id:
+                raise ValueError("document ID must not be empty")
+            return self._request("PUT", f"/{index}/_doc/{urllib.parse.quote(doc_id, safe='')}", data=document)
         return self._request("POST", f"/{index}/_doc", data=document)
 
     def delete(self, index: str, doc_id: str) -> Dict[str, Any]:
