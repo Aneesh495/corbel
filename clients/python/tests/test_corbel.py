@@ -175,6 +175,17 @@ class TestCorbelClient(unittest.TestCase):
                 self.assertEqual(request.selector, "/catalog/_doc/caf%C3%A9%20notes")
 
     @patch("urllib.request.urlopen")
+    def test_empty_explicit_id_cannot_create_an_unrelated_document(self, mock_urlopen):
+        mock_urlopen.return_value.__enter__.return_value.read.return_value = b'{}'
+        client = CorbelClient()
+        with self.assertRaisesRegex(ValueError, "document ID must not be empty"):
+            client.index("catalog", {"value": 1}, doc_id="")
+        mock_urlopen.assert_not_called()
+        client.index("catalog", {"value": 1})
+        request = mock_urlopen.call_args.args[0]
+        self.assertEqual((request.get_method(), request.selector), ("POST", "/catalog/_doc"))
+
+    @patch("urllib.request.urlopen")
     def test_bulk_delete_requires_document_id_before_sending(self, mock_urlopen):
         client = CorbelClient()
         for action in ({"_op_type": "delete", "_index": "docs"},
