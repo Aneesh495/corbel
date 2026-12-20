@@ -41,6 +41,15 @@ class TestQueryBuilder(unittest.TestCase):
             }
         })
 
+    def test_knn_preserves_embedding_when_input_buffer_is_reused(self):
+        embedding = [0.1, 0.2, 0.3]
+        first = Query.knn("embedding", embedding)
+        embedding[:] = [0.4, 0.5, 0.6]
+        second = Query.knn("embedding", embedding)
+        self.assertEqual(first["knn"]["vector"], [0.1, 0.2, 0.3])
+        second["knn"]["vector"][0] = 0.9
+        self.assertEqual(embedding, [0.4, 0.5, 0.6])
+
     def test_knn_and_hybrid_queries(self):
         knn_q = Query.knn("embedding", [0.1, 0.2, 0.3], k=5)
         self.assertEqual(knn_q, {
