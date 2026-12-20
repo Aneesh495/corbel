@@ -47,7 +47,7 @@ class Query:
         return {
             "knn": {
                 "field": field,
-                "vector": vector,
+                "vector": list(vector),
                 "k": k,
                 "ef_search": ef_search,
             }
