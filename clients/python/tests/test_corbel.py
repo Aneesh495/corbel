@@ -316,6 +316,20 @@ class TestSearchTransport(unittest.TestCase):
 
 class TestUnsupportedBulkAction(unittest.TestCase):
     @patch("urllib.request.urlopen")
+    def test_bulk_requires_an_index_for_every_action(self, mock_urlopen):
+        mock_urlopen.return_value.__enter__.return_value.read.return_value = b'{"errors":false,"items":[]}'
+        client = CorbelClient()
+        for action in (
+            {"_op_type": "delete", "_id": "old"},
+            {"_op_type": "index", "_index": "", "_source": {"title": "new"}},
+            {"_op_type": "create", "_index": 12, "_source": {"title": "new"}},
+        ):
+            with self.subTest(action=action):
+                with self.assertRaisesRegex(ValueError, "bulk action requires a nonempty index name"):
+                    client.bulk([{"index": "docs", "document": {"title": "valid"}}, action])
+        mock_urlopen.assert_not_called()
+
+    @patch("corbel.client.urllib.request.urlopen")
     def test_unsupported_bulk_action_is_rejected_before_any_request(self, mock_urlopen):
         mock_urlopen.return_value.__enter__.return_value.read.return_value = b'{"errors":false,"items":[]}'
         client = CorbelClient()
