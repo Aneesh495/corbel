@@ -35,8 +35,10 @@ class StreamingBulkIndexer:
             if op_type == "delete" and (doc_id is None or str(doc_id) == ""):
                 raise ValueError("bulk delete requires a document ID")
 
-            meta: Dict[str, Any] = {}
-            if index_name: meta["_index"] = index_name
+            if not isinstance(index_name, str) or not index_name.strip():
+                raise ValueError("bulk action requires a nonempty index name")
+
+            meta: Dict[str, Any] = {"_index": index_name}
             if doc_id is not None: meta["_id"] = str(doc_id)
 
             lines.append(json.dumps({op_type: meta}, allow_nan=False))
