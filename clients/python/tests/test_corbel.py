@@ -195,6 +195,25 @@ class TestCorbelClient(unittest.TestCase):
         self.assertEqual((request.get_method(), request.selector), ("POST", "/catalog/_doc"))
 
     @patch("urllib.request.urlopen")
+    def test_bulk_does_not_send_empty_explicit_index_or_create_id(self, mock_urlopen):
+        mock_urlopen.return_value.__enter__.return_value.read.return_value = b"{}"
+        client = CorbelClient()
+        for op in ("index", "create"):
+            for id_key in ("_id", "id"):
+                with self.subTest(op=op, id_key=id_key):
+                    with self.assertRaisesRegex(ValueError, "document ID must not be empty"):
+                        client.bulk([{"_op_type": op, "_index": "docs", id_key: "",
+                                      "_source": {"name": "example"}}])
+        mock_urlopen.assert_not_called()
+        body = client.bulk_helper.format_ndjson([
+            {"_op_type": "index", "_index": "docs", "_source": {"name": "generated"}},
+            {"_op_type": "create", "_index": "docs", "_id": 0, "_source": {"name": "explicit"}},
+        ])
+        lines = [json.loads(line) for line in body.splitlines()]
+        self.assertNotIn("_id", lines[0]["index"])
+        self.assertEqual(lines[2]["create"]["_id"], "0")
+
+    @patch("urllib.request.urlopen")
     def test_bulk_delete_requires_document_id_before_sending(self, mock_urlopen):
         client = CorbelClient()
         for action in ({"_op_type": "delete", "_index": "docs"},

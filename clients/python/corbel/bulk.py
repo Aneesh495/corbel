@@ -34,6 +34,8 @@ class StreamingBulkIndexer:
                 doc_id = item.get("id")
             if op_type == "delete" and (doc_id is None or str(doc_id) == ""):
                 raise ValueError("bulk delete requires a document ID")
+            if doc_id is not None and str(doc_id) == "":
+                raise ValueError("document ID must not be empty")
 
             if not isinstance(index_name, str) or not index_name.strip():
                 raise ValueError("bulk action requires a nonempty index name")
