@@ -74,7 +74,10 @@ class CorbelClient:
 
     def list_indices(self) -> List[Dict[str, Any]]:
         res = self._request("GET", "/_cat/indices")
-        return res.get("indices", [])
+        records = res.get("indices") if isinstance(res, dict) else None
+        if not isinstance(records, list) or any(not isinstance(row, dict) for row in records):
+            raise ValueError("Corbel expected an indices array of statistics objects")
+        return records
 
     def create_index(self, index: str, schema: Dict[str, Any]) -> Dict[str, Any]:
         return self._request("PUT", f"/{index}", data=schema)
