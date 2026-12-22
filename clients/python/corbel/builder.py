@@ -63,8 +63,8 @@ class Query:
     ) -> Dict[str, Any]:
         return {
             "hybrid": {
-                "lexical": lexical_query,
-                "vector": vector_query,
+                "lexical": deepcopy(lexical_query),
+                "vector": deepcopy(vector_query),
                 "mode": mode,
                 "alpha": alpha,
                 "rrf_k": rrf_k,
@@ -127,7 +127,7 @@ class Query:
     ) -> Dict[str, Any]:
         return {
             "span_near": {
-                "clauses": clauses,
+                "clauses": deepcopy(clauses),
                 "slop": slop,
                 "in_order": in_order,
             }
@@ -137,7 +137,7 @@ class Query:
     def span_or(clauses: List[Dict[str, Any]]) -> Dict[str, Any]:
         return {
             "span_or": {
-                "clauses": clauses,
+                "clauses": deepcopy(clauses),
             }
         }
 
@@ -150,8 +150,8 @@ class Query:
     ) -> Dict[str, Any]:
         return {
             "span_not": {
-                "include": include,
-                "exclude": exclude,
+                "include": deepcopy(include),
+                "exclude": deepcopy(exclude),
                 "pre": pre,
                 "post": post,
             }
@@ -161,7 +161,7 @@ class Query:
     def span_first(match: Dict[str, Any], end: int) -> Dict[str, Any]:
         return {
             "span_first": {
-                "match": match,
+                "match": deepcopy(match),
                 "end": end,
             }
         }
@@ -176,8 +176,8 @@ class Query:
         min_score: Optional[float] = None,
     ) -> Dict[str, Any]:
         fs: Dict[str, Any] = {
-            "query": query,
-            "functions": functions,
+            "query": deepcopy(query),
+            "functions": deepcopy(functions),
             "boost_mode": boost_mode,
             "score_mode": score_mode,
         }
