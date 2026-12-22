@@ -172,6 +172,20 @@ class TestStreamingBulkIndexer(unittest.TestCase):
 
 class TestCorbelClient(unittest.TestCase):
     @patch("urllib.request.urlopen")
+    def test_list_indices_requires_an_array_of_stats_objects(self, open_url):
+        response = open_url.return_value.__enter__.return_value
+        client = CorbelClient()
+        for body in ({}, [], {"indices": None}, {"indices": {}}, {"indices": [1]}):
+            with self.subTest(body=body):
+                response.read.return_value = json.dumps(body).encode("utf-8")
+                with self.assertRaisesRegex(ValueError, "indices array"):
+                    client.list_indices()
+        for records in ([], [{"name": "documents", "docs": 0}]):
+            response.read.return_value = json.dumps({"indices": records}).encode("utf-8")
+            self.assertEqual(client.list_indices(), records)
+        self.assertTrue(open_url.call_args.args[0].full_url.endswith("/_cat/indices"))
+
+    @patch("urllib.request.urlopen")
     def test_document_url_preserves_spaces_and_unicode(self, mock_urlopen):
         mock_urlopen.return_value.__enter__.return_value.read.return_value = b'{"ok":true}'
         client = CorbelClient()
