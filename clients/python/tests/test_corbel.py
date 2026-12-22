@@ -66,6 +66,33 @@ class TestQueryBuilder(unittest.TestCase):
         self.assertEqual(hybrid_q["hybrid"]["mode"], "rrf")
         self.assertEqual(hybrid_q["hybrid"]["alpha"], 0.7)
 
+    def test_composite_query_snapshots(self):
+        from copy import deepcopy
+        left = Query.match("title", "old")
+        right = Query.knn("embedding", [0.1, 0.2])
+        span = Query.span_term("body", "old")
+        clauses = [span]
+        functions = [{"weight": 2}]
+        composites = [
+            Query.hybrid(left, right),
+            Query.span_near(clauses),
+            Query.span_or(clauses),
+            Query.span_not(span, span),
+            Query.span_first(span, 1),
+            Query.function_score(left, functions),
+        ]
+        before = deepcopy(composites)
+        left["match"]["title"]["query"] = "new"
+        right["knn"]["vector"][0] = 9
+        span["span_term"]["term"] = "new"
+        clauses.clear()
+        functions[0]["weight"] = 99
+        for actual, expected in zip(composites, before):
+            with self.subTest(query=next(iter(actual))):
+                self.assertEqual(actual, expected)
+        composites[0]["hybrid"]["lexical"]["match"]["title"]["query"] = "other"
+        self.assertEqual(left["match"]["title"]["query"], "new")
+
     def test_geospatial_queries(self):
         dist_q = Query.geo_distance("location", 37.7749, -122.4194, distance_km=5.0)
         self.assertEqual(dist_q, {
