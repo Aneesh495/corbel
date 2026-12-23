@@ -410,5 +410,23 @@ class TestUnsupportedBulkAction(unittest.TestCase):
             ])
         mock_urlopen.assert_not_called()
 
+class TestDeleteDocumentId(unittest.TestCase):
+    @patch("urllib.request.urlopen")
+    def test_missing_delete_id_never_transmits(self, urlopen):
+        urlopen.return_value.__enter__.return_value.read.return_value = b'{}'
+        client = CorbelClient()
+        for value in (None, ""):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "document ID"):
+                client.delete("notes", value)
+        urlopen.assert_not_called()
+
+    @patch("urllib.request.urlopen")
+    def test_valid_delete_ids_are_preserved(self, urlopen):
+        urlopen.return_value.__enter__.return_value.read.return_value = b'{}'
+        client = CorbelClient()
+        for value, suffix in ((0, "0"), ("a/b", "a%2Fb"), ("None", "None")):
+            client.delete("notes", value)
+            self.assertTrue(urlopen.call_args.args[0].full_url.endswith("/_doc/" + suffix))
+
 if __name__ == "__main__":
     unittest.main()
