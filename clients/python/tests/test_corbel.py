@@ -255,6 +255,23 @@ class TestCorbelClient(unittest.TestCase):
         self.assertEqual(lines[2]["create"]["_id"], "0")
 
     @patch("urllib.request.urlopen")
+    def test_explicit_bulk_aliases_cannot_fall_through_to_another_target(self, mock_urlopen):
+        client = CorbelClient()
+        for action in (
+            {"_index": "", "index": "different", "document": {}},
+            {"_op_type": "", "action": "delete", "index": "docs", "id": "1"},
+            {"_op_type": False, "index": "docs", "document": {}},
+        ):
+            with self.subTest(action=action), self.assertRaises(ValueError):
+                client.bulk([{"index": "docs", "document": {}}, action])
+        mock_urlopen.assert_not_called()
+        body = client.bulk_helper.format_ndjson([
+            {"_index": "primary", "index": "secondary", "_op_type": "index",
+             "action": "delete", "id": "1", "document": {}},
+        ])
+        self.assertEqual(json.loads(body.splitlines()[0]), {"index": {"_index": "primary", "_id": "1"}})
+
+    @patch("urllib.request.urlopen")
     def test_bulk_delete_requires_document_id_before_sending(self, mock_urlopen):
         client = CorbelClient()
         for action in ({"_op_type": "delete", "_index": "docs"},

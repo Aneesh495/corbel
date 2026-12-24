@@ -25,10 +25,10 @@ class StreamingBulkIndexer:
         """Serializes action dictionaries into two-line NDJSON format for the _bulk API."""
         lines: List[str] = []
         for item in actions:
-            op_type = item.get("_op_type") or item.get("action") or "index"
+            op_type = item.get("_op_type", item.get("action", "index"))
             if op_type not in ("index", "create", "delete"):
                 raise ValueError(f"unsupported bulk action: {op_type!r}")
-            index_name = item.get("_index") or item.get("index")
+            index_name = item.get("_index", item.get("index"))
             doc_id = item.get("_id")
             if doc_id is None:
                 doc_id = item.get("id")
