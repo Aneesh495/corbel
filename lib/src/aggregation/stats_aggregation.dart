@@ -32,6 +32,8 @@ class _StatsCollector extends AggregationCollector {
   double _max = -double.infinity;
   double _sum = 0.0;
   double _m2 = 0.0; // Welford's accumulator for variance
+  double _origin = 0.0;
+  double _meanOffset = 0.0;
 
   _StatsCollector({
     required super.name,
@@ -46,15 +48,18 @@ class _StatsCollector extends AggregationCollector {
     if (_ndv == null) return;
     final val = (_ndv.get(docId) as num).toDouble();
 
+    if (_count == 0) _origin = val;
     _count++;
     _sum += val;
     if (val < _min) _min = val;
     if (val > _max) _max = val;
 
-    // Welford's update
-    final delta = val - (_sum / _count);
-    final delta2 = val - ((_sum - val) / math.max(1, _count - 1));
-    _m2 += delta * delta2;
+    // Keep the working mean relative to the first observation. Rebuilding
+    // it from a rounded raw sum loses small variation at large offsets.
+    final shifted = val - _origin;
+    final delta = shifted - _meanOffset;
+    _meanOffset += delta / _count;
+    _m2 += delta * (shifted - _meanOffset);
   }
 
   @override
@@ -66,6 +71,8 @@ class _StatsCollector extends AggregationCollector {
       max: _count > 0 ? _max : 0.0,
       sum: _sum,
       m2: _m2,
+      meanOrigin: _origin,
+      meanOffset: _meanOffset,
     );
   }
 }
@@ -77,6 +84,8 @@ class StatsAggregationResult extends AggregationResult {
   final double max;
   final double sum;
   final double m2;
+  final double? _meanOrigin;
+  final double? _meanOffset;
 
   const StatsAggregationResult({
     required super.name,
@@ -85,9 +94,16 @@ class StatsAggregationResult extends AggregationResult {
     required this.max,
     required this.sum,
     required this.m2,
-  });
+    double? meanOrigin,
+    double? meanOffset,
+  }) : _meanOrigin = meanOrigin,
+       _meanOffset = meanOffset;
 
-  double get avg => count > 0 ? sum / count : 0.0;
+  // Existing explicitly constructed results have only a sum and count.
+  double get _center => _meanOrigin ?? (count > 0 ? sum / count : 0.0);
+  double get _offset => _meanOffset ?? 0.0;
+
+  double get avg => count > 0 ? _center + _offset : 0.0;
 
   double get variance => count > 1 ? m2 / (count - 1) : 0.0;
 
@@ -105,7 +121,8 @@ class StatsAggregationResult extends AggregationResult {
     final newMax = math.max(max, other.max);
 
     // Parallel Welford variance merge
-    final delta = other.avg - avg;
+    final delta = (other._center - _center) + (other._offset - _offset);
+    final newOffset = _offset + delta * other.count / newCount;
     final newM2 = m2 + other.m2 + (delta * delta * count * other.count / newCount);
 
     return StatsAggregationResult(
@@ -115,6 +132,8 @@ class StatsAggregationResult extends AggregationResult {
       max: newMax,
       sum: newSum,
       m2: newM2,
+      meanOrigin: _center,
+      meanOffset: newOffset,
     );
   }
 
