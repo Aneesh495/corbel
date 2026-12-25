@@ -174,6 +174,41 @@ void main() {
       expect(result.avg, equals(160.0));
       expect(result.variance, greaterThan(0.0));
     });
+    test('Stats variance is invariant to a large exactly represented offset and segment splits', () {
+      const origin = 4503599627370496;
+      final agg = const StatsAggregation(name: 'offset_stats', field: 'price');
+      StatsAggregationResult collect(String name, List<int> values) {
+        final local = RAMDirectory();
+        final writer = SegmentWriter(segmentName: name, schema: schema, directory: local);
+        for (var i = 0; i < values.length; i++) {
+          writer.addDocument(Document.fromMap('d$i', {'price': values[i]}));
+        }
+        final info = writer.flush();
+        final segment = SegmentReader.open(info: info, directory: local);
+        try {
+          final collector = agg.newCollector(segment);
+          for (var i = 0; i < segment.maxDoc; i++) {
+            collector.collect(i);
+          }
+          return collector.buildResult() as StatsAggregationResult;
+        } finally {
+          segment.close();
+        }
+      }
+
+      final whole = collect('_whole', [origin, origin + 1, origin + 2]);
+      final half = collect('_first', [origin, origin + 1]);
+      final single = collect('_second', [origin + 2]);
+      final merged = half.mergeWith(single) as StatsAggregationResult;
+      final reversed = single.mergeWith(half) as StatsAggregationResult;
+      for (final result in [whole, merged, reversed]) {
+        expect(result.count, 3);
+        expect(result.avg, (origin + 1).toDouble());
+        expect(result.variance, closeTo(1.0, 1e-12));
+        expect(result.stdDeviation, closeTo(1.0, 1e-12));
+      }
+    });
+
   });
 
   group('TDigest Streaming Percentiles Sketch Tests', () {
