@@ -149,6 +149,8 @@ class CorbelClient:
 
     def bulk(self, actions: List[Dict[str, Any]]) -> Dict[str, Any]:
         ndjson_body = self.bulk_helper.format_ndjson(actions)
+        if not ndjson_body:
+            raise ValueError("bulk requires at least one action")
         return self._request(
             "POST",
             "/_bulk",

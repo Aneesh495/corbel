@@ -191,6 +191,10 @@ class TestStreamingBulkIndexer(unittest.TestCase):
         self.assertEqual(lines[1], {"title": "First"})
         self.assertEqual(lines[2], {"delete": {"_index": "articles", "_id": "2"}})
 
+    def test_empty_iterable_has_no_ndjson_records(self):
+        indexer = StreamingBulkIndexer()
+        self.assertEqual(indexer.format_ndjson(iter(())), "")
+
     def test_chunk(self):
         indexer = StreamingBulkIndexer()
         items = list(range(10))
@@ -234,6 +238,14 @@ class TestCorbelClient(unittest.TestCase):
         client.index("catalog", {"value": 1})
         request = mock_urlopen.call_args.args[0]
         self.assertEqual((request.get_method(), request.selector), ("POST", "/catalog/_doc"))
+
+    @patch("urllib.request.urlopen")
+    def test_empty_or_nonobject_bulk_is_rejected_before_request(self, mock_urlopen):
+        client = CorbelClient()
+        for actions in ([], [None], [{"index":"docs", "document":{}}, "bad"]):
+            with self.subTest(actions=actions), self.assertRaisesRegex(ValueError, "bulk"):
+                client.bulk(actions)
+        mock_urlopen.assert_not_called()
 
     @patch("urllib.request.urlopen")
     def test_bulk_does_not_send_empty_explicit_index_or_create_id(self, mock_urlopen):

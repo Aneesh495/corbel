@@ -25,6 +25,8 @@ class StreamingBulkIndexer:
         """Serializes action dictionaries into two-line NDJSON format for the _bulk API."""
         lines: List[str] = []
         for item in actions:
+            if not isinstance(item, dict):
+                raise ValueError("bulk action must be a JSON object")
             op_type = item.get("_op_type", item.get("action", "index"))
             if op_type not in ("index", "create", "delete"):
                 raise ValueError(f"unsupported bulk action: {op_type!r}")
@@ -54,4 +56,4 @@ class StreamingBulkIndexer:
                     raise ValueError("bulk document must be a JSON object")
                 lines.append(json.dumps(source, allow_nan=False))
 
-        return "\n".join(lines) + "\n"
+        return "\n".join(lines) + "\n" if lines else ""
