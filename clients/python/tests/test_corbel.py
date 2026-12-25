@@ -7,6 +7,16 @@ from unittest.mock import MagicMock, patch
 from corbel import CorbelClient, Query, StreamingBulkIndexer
 
 class TestQueryBuilder(unittest.TestCase):
+    def test_bool_builder_snapshots_clauses_on_insertion(self):
+        clause = Query.match("body", "before")
+        builder = Query.bool().must(clause).filter(clause).should(clause).must_not(clause)
+        clause["match"]["body"]["query"] = "after"
+        built = builder.build()["bool"]
+        for key in ("must", "filter", "should", "must_not"):
+            self.assertEqual(built[key][0]["match"]["body"]["query"], "before")
+        built["must"][0]["match"]["body"]["query"] = "changed"
+        self.assertEqual(builder.build()["bool"]["must"][0]["match"]["body"]["query"], "before")
+
     def test_term_query(self):
         q = Query.term("title", "database", boost=2.0)
         self.assertEqual(q, {
@@ -17,6 +27,12 @@ class TestQueryBuilder(unittest.TestCase):
                 }
             }
         })
+
+    def test_term_value_is_detached_from_caller(self):
+        value = {"nested": [1, 2]}
+        query = Query.term("data", value)
+        value["nested"].append(3)
+        self.assertEqual(query["term"]["data"]["value"], {"nested": [1, 2]})
 
     def test_match_query(self):
         q = Query.match("body", "search engine")

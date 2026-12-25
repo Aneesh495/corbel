@@ -9,7 +9,7 @@ class Query:
         return {
             "term": {
                 field: {
-                    "value": value,
+                    "value": deepcopy(value),
                     "boost": boost,
                 }
             }
@@ -199,19 +199,19 @@ class BoolQueryBuilder:
         self._boost: float = 1.0
 
     def must(self, clause: Dict[str, Any]) -> "BoolQueryBuilder":
-        self._must.append(clause)
+        self._must.append(deepcopy(clause))
         return self
 
     def filter(self, clause: Dict[str, Any]) -> "BoolQueryBuilder":
-        self._filter.append(clause)
+        self._filter.append(deepcopy(clause))
         return self
 
     def should(self, clause: Dict[str, Any]) -> "BoolQueryBuilder":
-        self._should.append(clause)
+        self._should.append(deepcopy(clause))
         return self
 
     def must_not(self, clause: Dict[str, Any]) -> "BoolQueryBuilder":
-        self._must_not.append(clause)
+        self._must_not.append(deepcopy(clause))
         return self
 
     def minimum_should_match(self, count: int) -> "BoolQueryBuilder":
