@@ -13,5 +13,24 @@ and a documented endpoint convention. Empty selections reject explicitly.
 
 The independent test oracle expands every one of 243 finite count vectors
 over five labels, compares every rank, interval and eighth-quantile, and tests
-counts exceeding 2^100 without expansion. More advanced compressed interval
-bounds, replay certificates and independent source packaging are planned.
+counts exceeding 2^100 without expansion. The compact representation preserves exact masses and boundary multiplicities,
+providing explicit rank and selected-label intervals. Its source-bound verifier
+checks every run and canonical partition boundary. Integer distance receipts
+bind both marginals and compare monotone pairing cost with an independent
+integral of cumulative imbalance. All calculations use BigInt.
+
+## Run the finite study
+
+```sh
+dart run bin/integer_rank_study.dart demo > receipt.json
+dart run bin/integer_rank_study.dart verify receipt.json
+dart test test/mathematics
+python3 tool/package_integer_rank_study.py integer-rank-study.tar
+```
+
+The portable receipt requires canonical decimal text, fixed shape, and exact
+replay; it is not a signature or claim about an external dataset. The source
+archive is a deterministic sorted USTAR, contains only the mathematical
+modules, CLI, tests, license and a minimal SDK package description. An isolated
+native build and tests run outside the original repository. No change to
+Corbel's production interfaces, retrieval or approximate digest.
