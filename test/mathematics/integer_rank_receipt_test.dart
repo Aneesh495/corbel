@@ -37,6 +37,36 @@ void main() {
     expect(IntegerRankReceipt.decode(empty).distance.cost, BigInt.zero);
   });
 
+  test('portable boundary scale: 10000 runs with 2^80 multiplicity', () {
+    final watch = Stopwatch()..start();
+    final mass = BigInt.one << 80;
+    const size = 10000;
+    final a = IntegerMultiset.fromRuns(List<IntegerRun>.generate(
+        size, (i) => IntegerRun(z(i * 2), mass)));
+    final b = IntegerMultiset.fromRuns(List<IntegerRun>.generate(
+        size, (i) => IntegerRun(z(i * 2 + 1), mass)));
+    final proof = IntegerRankReceipt.create(a, b, z(4) * mass);
+    final encoded = proof.encode();
+    final restored = IntegerRankReceipt.decode(encoded);
+    watch.stop();
+    expect(restored.source.count, z(size) * mass);
+    expect(restored.distance.cost, z(size) * mass);
+    expect(restored.distance.pairs, hasLength(size));
+    expect(restored.compact.buckets, hasLength(size ~/ 4));
+    expect(restored.source.select(z(size - 1) * mass), z((size - 1) * 2));
+    for (var i = 0; i < size; i += 97) {
+      final exact = a.rankOf(z(i * 2));
+      final bounds = restored.compact.rankOf(z(i * 2));
+      expect(bounds.below.lower <= exact.below, isTrue);
+      expect(bounds.below.upper >= exact.below, isTrue);
+      expect(bounds.through.lower <= exact.through, isTrue);
+      expect(bounds.through.upper >= exact.through, isTrue);
+    }
+    // Informational measurement only; no flaky wall-clock threshold.
+    print('finite study 10000 runs, ${encoded.length} bytes, '
+        '${watch.elapsedMilliseconds} ms for build and replay');
+  });
+
   test('native CLI demo and detached verification reject altered receipt', () async {
     final dir = Directory.systemTemp.createTempSync('corbel-rank-');
     try {
