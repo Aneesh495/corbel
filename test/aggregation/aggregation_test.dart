@@ -269,6 +269,28 @@ void main() {
       expect(p99, closeTo(990.0, 15.0));
     });
 
+    test('merging a sketch preserves the source centroid values and weights', () {
+      final source = TDigest(delta: 100.0);
+      for (final value in [10.0, 20.0, 30.0]) {
+        source.add(value);
+      }
+      final before = source.quantile(0.5);
+      final a = TDigest(delta: 1.0);
+      final b = TDigest(delta: 1.0);
+      a.merge(source);
+      expect(source.totalWeight, 3.0);
+      expect(source.quantile(0.5), before);
+      b.merge(source);
+      expect(a.totalWeight, 3.0);
+      expect(b.totalWeight, 3.0);
+      expect(a.quantile(0.5), b.quantile(0.5));
+      expect(source.quantile(0.5), before);
+      source.merge(source);
+      expect(source.totalWeight, 6.0);
+      expect(source.min, 10.0);
+      expect(source.max, 30.0);
+    });
+
     test('merging two independent TDigests maintains quantile accuracy', () {
       final td1 = TDigest(delta: 100.0);
       final td2 = TDigest(delta: 100.0);
