@@ -58,3 +58,35 @@ jobs:
           cd "$RUNNER_TEMP"
           "$installed" -I -m unittest discover -s corbel-tests
           "$installed" -I -c 'from importlib.metadata import files; assert any(p.name == "LICENSE" and p.locate().is_file() for p in files("corbel-client"))'
+
+      - name: Reproduce standalone finite integer source package
+        run: |
+          python3 tool/package_integer_rank_study.py "$RUNNER_TEMP/integer-rank-study.tar"
+          python3 tool/package_integer_rank_study.py "$RUNNER_TEMP/integer-rank-study-again.tar"
+          cmp "$RUNNER_TEMP/integer-rank-study.tar" "$RUNNER_TEMP/integer-rank-study-again.tar"
+          mkdir "$RUNNER_TEMP/isolated-ranks"
+          tar xf "$RUNNER_TEMP/integer-rank-study.tar" -C "$RUNNER_TEMP/isolated-ranks"
+          cd "$RUNNER_TEMP/isolated-ranks"
+          python3 - <<'PY'
+          import hashlib, json, pathlib
+          expected = json.loads(pathlib.Path("MANIFEST.json").read_text())
+          actual = {p.as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                    for p in pathlib.Path(".").rglob("*")
+                    if p.is_file() and p.name != "MANIFEST.json"}
+          assert actual == expected
+          assert len(actual) == 13
+          print("All 13 standalone source files exactly bound")
+          PY
+          dart pub get --offline
+          dart analyze --fatal-infos
+          dart test
+          dart compile exe bin/integer_rank_study.dart -o "$RUNNER_TEMP/integer-rank-study"
+          cd "$RUNNER_TEMP"
+          ./integer-rank-study demo > standalone-receipt.json
+          ./integer-rank-study verify standalone-receipt.json
+      - name: Preserve independently verified mathematical source package
+        uses: actions/upload-artifact@v4
+        with:
+          name: finite-integer-rank-study-source
+          path: ${{ runner.temp }}/integer-rank-study.tar
+          if-no-files-found: error
