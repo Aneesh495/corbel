@@ -34,3 +34,9 @@ archive is a deterministic sorted USTAR, contains only the mathematical
 modules, CLI, tests, license and a minimal SDK package description. An isolated
 native build and tests run outside the original repository. No change to
 Corbel's production interfaces, retrieval or approximate digest.
+
+The portable-boundary acceptance exercises 10,000 distinct integer runs per
+source, each with multiplicity 2^80, without materializing observations. It
+checks exact distance, 2,500 compact buckets, sampled rank bounds and detached
+round-trip, and reports elapsed time and encoded length without a brittle time
+threshold.
