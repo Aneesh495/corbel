@@ -61,7 +61,11 @@ class TDigest {
     if (other._min < _min) _min = other._min;
     if (other._max > _max) _max = other._max;
 
-    _centroids.addAll(other._centroids);
+    // Compression mutates centroid objects, so a merge must own snapshots.
+    final incoming = other._centroids
+        .map((c) => Centroid(c.mean, c.weight))
+        .toList(growable: false);
+    _centroids.addAll(incoming);
     _totalWeight += other._totalWeight;
     compress();
   }
