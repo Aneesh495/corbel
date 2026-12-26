@@ -250,6 +250,27 @@ void main() {
   });
 
   group('TDigest Streaming Percentiles Sketch Tests', () {
+    test('unmerged centroids interpolate continuously between weighted centers', () {
+      final digest = TDigest();
+      digest.add(0);
+      digest.add(10);
+      digest.add(20);
+      expect(digest.quantile(0), 0);
+      expect(digest.quantile(1 / 3), closeTo(5, 1e-12));
+      expect(digest.quantile(0.5), closeTo(10, 1e-12));
+      expect(digest.quantile(2 / 3), closeTo(15, 1e-12));
+      expect(digest.quantile(1), 20);
+      var prior = -1.0;
+      for (var i = 0; i <= 300; i++) {
+        final value = digest.quantile(i / 300);
+        expect(value, greaterThanOrEqualTo(prior));
+        expect(value, inInclusiveRange(0.0, 20.0));
+        if (i > 0) expect(value - prior, lessThanOrEqualTo(0.11));
+        prior = value;
+      }
+      expect(digest.quantile(double.nan).isNaN, isTrue);
+    });
+
     test('accurately estimates percentiles across uniform distribution', () {
       final td = TDigest(delta: 100.0);
       for (var i = 1; i <= 1000; i++) {
