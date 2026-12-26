@@ -102,40 +102,30 @@ class TDigest {
 
   /// Computes the value at the given percentile fraction [q] (between 0.0 and 1.0).
   double quantile(double q) {
-    if (_centroids.isEmpty) return double.nan;
-    if (_centroids.length == 1) return _centroids.first.mean;
+    if (_centroids.isEmpty || q.isNaN) return double.nan;
     if (q <= 0.0) return _min;
     if (q >= 1.0) return _max;
 
     compress();
 
-    final targetWeight = q * _totalWeight;
-    var currentWeight = 0.0;
-
-    for (var i = 0; i < _centroids.length; i++) {
-      final c = _centroids[i];
-      final nextWeight = currentWeight + c.weight;
-
-      if (nextWeight >= targetWeight) {
-        if (i == 0) {
-          final frac = targetWeight / c.weight;
-          return _min + frac * (c.mean - _min);
-        } else if (i == _centroids.length - 1) {
-          final frac = (targetWeight - currentWeight) / c.weight;
-          return c.mean + frac * (_max - c.mean);
-        } else {
-          final prev = _centroids[i - 1];
-          final prevMid = currentWeight - prev.weight / 2.0;
-          final currMid = currentWeight + c.weight / 2.0;
-          final span = currMid - prevMid;
-          if (span <= 0.0) return c.mean;
-          final frac = (targetWeight - prevMid) / span;
-          return prev.mean + frac * (c.mean - prev.mean);
-        }
+    // Interpolate between centroid centers, not their bin boundaries.
+    final target = q * _totalWeight;
+    var previousCenter = 0.0;
+    var previousMean = _min;
+    var cumulative = 0.0;
+    for (final c in _centroids) {
+      final center = cumulative + c.weight / 2.0;
+      if (target <= center && center > previousCenter) {
+        final frac = (target - previousCenter) / (center - previousCenter);
+        return previousMean + frac * (c.mean - previousMean);
       }
-      currentWeight = nextWeight;
+      previousCenter = center;
+      previousMean = c.mean;
+      cumulative += c.weight;
     }
-
-    return _max;
+    final span = _totalWeight - previousCenter;
+    if (span <= 0.0) return _max;
+    final frac = ((target - previousCenter) / span).clamp(0.0, 1.0);
+    return previousMean + frac * (_max - previousMean);
   }
 }
