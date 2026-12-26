@@ -209,6 +209,44 @@ void main() {
       }
     });
 
+    test('Stats summation preserves small signed residual across segment merges', () {
+      const high = 9007199254740992;
+      final agg = const StatsAggregation(name: 'signed_sum', field: 'price');
+      StatsAggregationResult collect(String name, List<int> values) {
+        final local = RAMDirectory();
+        final writer = SegmentWriter(segmentName: name, schema: schema, directory: local);
+        for (var i = 0; i < values.length; i++) {
+          writer.addDocument(Document.fromMap('d$i', {'price': values[i]}));
+        }
+        final segment = SegmentReader.open(info: writer.flush(), directory: local);
+        try {
+          final collector = agg.newCollector(segment);
+          for (var i = 0; i < segment.maxDoc; i++) {
+            collector.collect(i);
+          }
+          return collector.buildResult() as StatsAggregationResult;
+        } finally {
+          segment.close();
+        }
+      }
+      for (final values in [
+        [high, 1, -high], [-high, 1, high],
+        [high, -high, 1], [1, high, -high],
+      ]) {
+        final whole = collect('_sum_whole', values);
+        final first = collect('_sum_first', values.sublist(0, 2));
+        final last = collect('_sum_last', values.sublist(2));
+        for (final result in [
+          whole, first.mergeWith(last) as StatsAggregationResult,
+          last.mergeWith(first) as StatsAggregationResult,
+        ]) {
+          expect(result.count, 3);
+          expect(result.sum, 1.0);
+          expect(result.toJson()['sum'], 1.0);
+        }
+      }
+    });
+
   });
 
   group('TDigest Streaming Percentiles Sketch Tests', () {
