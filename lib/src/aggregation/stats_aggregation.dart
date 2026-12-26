@@ -3,6 +3,20 @@ import '../index/segment_reader.dart';
 import 't_digest.dart';
 import 'terms_aggregation.dart';
 
+// Neumaier's two-component accumulator keeps the low-order residual
+// available when separately collected segments are merged. The guarantee
+// here is improved finite arithmetic, not arbitrary-precision summation.
+(double, double) _addSum(double high, double low, double value) {
+  final next = high + value;
+  if (!high.isFinite || !low.isFinite || !value.isFinite || !next.isFinite) {
+    return (next, 0.0);
+  }
+  final error = high.abs() >= value.abs()
+      ? (high - next) + value
+      : (value - next) + high;
+  return (next, low + error);
+}
+
 /// Single-pass numerically stable statistics aggregation (min, max, sum, avg, variance, stdDev).
 class StatsAggregation extends Aggregation {
   final String field;
@@ -31,6 +45,7 @@ class _StatsCollector extends AggregationCollector {
   double _min = double.infinity;
   double _max = -double.infinity;
   double _sum = 0.0;
+  double _sumCorrection = 0.0;
   double _m2 = 0.0; // Welford's accumulator for variance
   double _origin = 0.0;
   double _meanOffset = 0.0;
@@ -50,7 +65,9 @@ class _StatsCollector extends AggregationCollector {
 
     if (_count == 0) _origin = val;
     _count++;
-    _sum += val;
+    final (sum, correction) = _addSum(_sum, _sumCorrection, val);
+    _sum = sum;
+    _sumCorrection = correction;
     if (val < _min) _min = val;
     if (val > _max) _max = val;
 
@@ -70,6 +87,7 @@ class _StatsCollector extends AggregationCollector {
       min: _count > 0 ? _min : 0.0,
       max: _count > 0 ? _max : 0.0,
       sum: _sum,
+      sumCorrection: _sumCorrection,
       m2: _m2,
       meanOrigin: _origin,
       meanOffset: _meanOffset,
@@ -82,8 +100,11 @@ class StatsAggregationResult extends AggregationResult {
   final int count;
   final double min;
   final double max;
-  final double sum;
+  final double _sumPart;
+  final double _sumCorrection;
   final double m2;
+
+  double get sum => _sumPart + _sumCorrection;
   final double? _meanOrigin;
   final double? _meanOffset;
 
@@ -92,11 +113,14 @@ class StatsAggregationResult extends AggregationResult {
     required this.count,
     required this.min,
     required this.max,
-    required this.sum,
+    required double sum,
+    double sumCorrection = 0.0,
     required this.m2,
     double? meanOrigin,
     double? meanOffset,
-  }) : _meanOrigin = meanOrigin,
+  }) : _sumPart = sum,
+       _sumCorrection = sumCorrection,
+       _meanOrigin = meanOrigin,
        _meanOffset = meanOffset;
 
   // Existing explicitly constructed results have only a sum and count.
@@ -116,7 +140,9 @@ class StatsAggregationResult extends AggregationResult {
     if (other.count == 0) return this;
 
     final newCount = count + other.count;
-    final newSum = sum + other.sum;
+    // Never round either segment's residual away before the merge.
+    final (high, low) = _addSum(_sumPart, _sumCorrection, other._sumPart);
+    final (newSum, newCorrection) = _addSum(high, low, other._sumCorrection);
     final newMin = math.min(min, other.min);
     final newMax = math.max(max, other.max);
 
@@ -131,6 +157,7 @@ class StatsAggregationResult extends AggregationResult {
       min: newMin,
       max: newMax,
       sum: newSum,
+      sumCorrection: newCorrection,
       m2: newM2,
       meanOrigin: _center,
       meanOffset: newOffset,
