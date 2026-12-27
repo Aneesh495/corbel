@@ -59,7 +59,8 @@ class TDigest {
 
   /// Adds an observation [x] with optional weight [w].
   void add(double x, [double w = 1.0]) {
-    if (x.isNaN) return;
+    // Zero mass is not an observation and must not change the support.
+    if (x.isNaN || w == 0.0) return;
     if (x < _min) _min = x;
     if (x > _max) _max = x;
 
