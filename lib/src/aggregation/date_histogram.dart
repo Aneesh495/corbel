@@ -16,10 +16,14 @@ class DateHistogramAggregation extends Aggregation {
 
   @override
   AggregationCollector newCollector(SegmentReader segmentReader) {
+    final intervalMs = interval.inMilliseconds;
+    if (intervalMs <= 0) {
+      throw ArgumentError.value(interval, 'interval', 'Must be at least one millisecond');
+    }
     return _DateHistogramCollector(
       name: name,
       field: field,
-      intervalMs: interval.inMilliseconds,
+      intervalMs: intervalMs,
       minDocCount: minDocCount,
       segmentReader: segmentReader,
     );
@@ -49,7 +53,9 @@ class _DateHistogramCollector extends AggregationCollector {
   void collect(int docId) {
     if (_ndv == null) return;
     final timestamp = _ndv.get(docId) as int;
-    final bucketKey = (timestamp ~/ intervalMs) * intervalMs;
+    // Dart integer division truncates toward zero. A fixed interval uses
+    // mathematical floor, including timestamps before the Unix epoch.
+    final bucketKey = timestamp - (timestamp % intervalMs);
     _buckets[bucketKey] = (_buckets[bucketKey] ?? 0) + 1;
   }
 
