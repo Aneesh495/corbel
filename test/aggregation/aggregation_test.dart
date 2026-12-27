@@ -250,6 +250,25 @@ void main() {
   });
 
   group('TDigest Streaming Percentiles Sketch Tests', () {
+    test('opposite extreme finite centroids retain exact bounded interpolation', () {
+      final digest = TDigest();
+      digest.add(-1e308);
+      digest.add(1e308);
+      expect(digest.quantile(0), -1e308);
+      expect(digest.quantile(0.25), -1e308);
+      expect(digest.quantile(0.5), 0.0);
+      expect(digest.quantile(0.75), 1e308);
+      expect(digest.quantile(1), 1e308);
+      final centroid = Centroid(1e308, 1);
+      centroid.add(-1e308, 1);
+      expect(centroid.mean, 0.0);
+      expect(centroid.weight, 2.0);
+      final weighted = Centroid(-1e308, 1);
+      weighted.add(1e308, 3);
+      expect(weighted.mean, 5e307);
+      expect(weighted.weight, 4.0);
+    });
+
     test('unmerged centroids interpolate continuously between weighted centers', () {
       final digest = TDigest();
       digest.add(0);
