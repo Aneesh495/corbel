@@ -1,10 +1,42 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
+
+// Exact interpolation in subnormal quanta. The bounded endpoints have
+// integer binary64-unit coefficients; decode the represented fraction
+// as an integer multiple of 2^-1074, then round the full affine value.
+double _subnormalBlend(double a, double b, double fraction) {
+  final data = ByteData(8)..setFloat64(0, fraction, Endian.big);
+  final high = data.getUint32(0, Endian.big);
+  final low = data.getUint32(4, Endian.big);
+  final exponent = (high >> 20) & 0x7ff;
+  var coefficient = (BigInt.from(high & 0xfffff) << 32) | BigInt.from(low);
+  if (exponent != 0) coefficient |= BigInt.one << 52;
+  final weight = coefficient << math.max(0, exponent - 1);
+  final denominator = BigInt.one << 1074;
+  final left = BigInt.from((a / double.minPositive).toInt());
+  final right = BigInt.from((b / double.minPositive).toInt());
+  final numerator = left * denominator + (right - left) * weight;
+  final magnitude = numerator.abs();
+  var quotient = magnitude ~/ denominator;
+  final remainder = magnitude % denominator;
+  final twice = remainder << 1;
+  if (twice > denominator || (twice == denominator && quotient.isOdd)) {
+    quotient += BigInt.one;
+  }
+  final result = quotient.toDouble() * double.minPositive;
+  return numerator.isNegative ? -result : result;
+}
 
 // Interpolate finite endpoints without overflowing the difference when they
 // straddle zero. Preserve exact endpoints even if a finite span rounds.
 double _blend(double a, double b, double fraction) {
   if (fraction == 0.0) return a;
   if (fraction == 1.0) return b;
+  const minNormal = 2.2250738585072014e-308;
+  if (a.abs() <= minNormal && b.abs() <= minNormal &&
+      fraction >= 0.0 && fraction <= 1.0) {
+    return _subnormalBlend(a, b, fraction);
+  }
   if (fraction == 0.5 && a.isFinite && b.isFinite) {
     // Round the full midpoint rather than a subnormal half-increment.
     final sum = a + b;
