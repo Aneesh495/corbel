@@ -158,7 +158,12 @@ class StatsAggregationResult extends AggregationResult {
       newOrigin = avg * (count / newCount) + other.avg * rightWeight;
       newOffset = 0.0;
     }
-    final newM2 = m2 + other.m2 + (delta * delta * count * other.count / newCount);
+    // Form the bounded count weight before the squared displacement.
+    // Squaring or multiplying both counts first can overflow a finite
+    // second moment, notably when each segment contains one observation.
+    final crossWeight = count * rightWeight;
+    final crossMoment = (delta * crossWeight) * delta;
+    final newM2 = m2 + other.m2 + crossMoment;
 
     return StatsAggregationResult(
       name: name,
