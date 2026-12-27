@@ -266,6 +266,28 @@ void main() {
       }
     });
 
+    test('Stats finite merged second moments avoid intermediate count overflow', () {
+      StatsAggregationResult segment(double value, int count) =>
+          StatsAggregationResult(name: 'moment', count: count, min: value,
+              max: value, sum: value * count, m2: 0.0,
+              meanOrigin: value, meanOffset: 0.0);
+      for (final item in [(1e154, 2, 2, 1.0), (1.4e154, 1, 1, 0.98),
+                          (1e154, 1, 3, 0.75), (2.0, 3, 3, 0.0)]) {
+        final left = segment(0.0, item.$2);
+        final right = segment(item.$1, item.$3);
+        for (final result in [left.mergeWith(right), right.mergeWith(left)]) {
+          final merged = result as StatsAggregationResult;
+          if (item.$1 == 2.0) {
+            expect(merged.m2, 6.0);
+          } else {
+            expect(merged.m2.isFinite, isTrue);
+            expect(merged.m2 / 1e308, closeTo(item.$4, 1e-14));
+            expect(merged.variance.isFinite, isTrue);
+          }
+        }
+      }
+    });
+
     test('Stats summation preserves small signed residual across segment merges', () {
       const high = 9007199254740992;
       final agg = const StatsAggregation(name: 'signed_sum', field: 'price');
