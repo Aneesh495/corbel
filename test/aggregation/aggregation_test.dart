@@ -250,6 +250,41 @@ void main() {
   });
 
   group('TDigest Streaming Percentiles Sketch Tests', () {
+    test('invalid mass and overflowing merges leave the digest unchanged', () {
+      for (final delta in [0.0, -1.0, double.nan, double.infinity]) {
+        expect(() => TDigest(delta: delta), throwsArgumentError);
+      }
+      final digest = TDigest();
+      digest.add(10, 1);
+      for (final weight in [-1.0, double.nan, double.infinity]) {
+        expect(() => digest.add(-100, weight), throwsArgumentError);
+        expect(digest.totalWeight, 1.0);
+        expect(digest.centroidCount, 1);
+        expect(digest.min, 10.0);
+      }
+      final huge = TDigest();
+      huge.add(1, double.maxFinite);
+      expect(() => huge.add(2, double.maxFinite), throwsArgumentError);
+      final other = TDigest();
+      other.add(3, double.maxFinite);
+      expect(() => huge.merge(other), throwsArgumentError);
+      expect(huge.totalWeight, double.maxFinite);
+      expect(huge.centroidCount, 1);
+      expect(huge.max, 1.0);
+      expect(huge.quantile(0.5), 1.0);
+    });
+
+    test('large finite weights do not overflow the compression threshold', () {
+      final digest = TDigest(delta: 100);
+      for (final value in [1.0, 2.0, 3.0]) {
+        digest.add(value, 4e307);
+      }
+      digest.compress();
+      expect(digest.totalWeight.isFinite, isTrue);
+      expect(digest.centroidCount, 3);
+      expect(digest.quantile(0.5), closeTo(2.0, 1e-12));
+    });
+
     test('zero-weight observations do not change the digest support or mass', () {
       final empty = TDigest();
       empty.add(-100, 0);
