@@ -1,5 +1,16 @@
 import 'dart:math' as math;
 
+// Interpolate finite endpoints without overflowing the difference when they
+// straddle zero. Preserve exact endpoints even if a finite span rounds.
+double _blend(double a, double b, double fraction) {
+  if (fraction == 0.0) return a;
+  if (fraction == 1.0) return b;
+  if ((a < 0 && b > 0) || (a > 0 && b < 0)) {
+    return (1.0 - fraction) * a + fraction * b;
+  }
+  return a + fraction * (b - a);
+}
+
 /// Single centroid in a T-Digest cluster holding mean value and cumulative weight.
 class Centroid implements Comparable<Centroid> {
   double mean;
@@ -9,7 +20,7 @@ class Centroid implements Comparable<Centroid> {
 
   void add(double x, double w) {
     weight += w;
-    mean += w * (x - mean) / weight;
+    mean = _blend(mean, x, w / weight);
   }
 
   @override
@@ -117,7 +128,7 @@ class TDigest {
       final center = cumulative + c.weight / 2.0;
       if (target <= center && center > previousCenter) {
         final frac = (target - previousCenter) / (center - previousCenter);
-        return previousMean + frac * (c.mean - previousMean);
+        return _blend(previousMean, c.mean, frac);
       }
       previousCenter = center;
       previousMean = c.mean;
@@ -125,7 +136,7 @@ class TDigest {
     }
     final span = _totalWeight - previousCenter;
     if (span <= 0.0) return _max;
-    final frac = ((target - previousCenter) / span).clamp(0.0, 1.0);
-    return previousMean + frac * (_max - previousMean);
+    final frac = ((target - previousCenter) / span).clamp(0.0, 1.0).toDouble();
+    return _blend(previousMean, _max, frac);
   }
 }
