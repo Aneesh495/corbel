@@ -43,7 +43,11 @@ class TDigest {
   double _min = double.infinity;
   double _max = -double.infinity;
 
-  TDigest({this.delta = 100.0});
+  TDigest({this.delta = 100.0}) {
+    if (!delta.isFinite || delta <= 0.0) {
+      throw ArgumentError.value(delta, 'delta', 'must be finite and positive');
+    }
+  }
 
   /// Total count/weight of observations added.
   double get totalWeight => _totalWeight;
@@ -59,13 +63,18 @@ class TDigest {
 
   /// Adds an observation [x] with optional weight [w].
   void add(double x, [double w = 1.0]) {
+    if (!w.isFinite || w < 0.0) {
+      throw ArgumentError.value(w, 'weight', 'must be finite and nonnegative');
+    }
     // Zero mass is not an observation and must not change the support.
     if (x.isNaN || w == 0.0) return;
+    final nextWeight = _totalWeight + w;
+    if (!nextWeight.isFinite) throw ArgumentError('Total weight overflow');
     if (x < _min) _min = x;
     if (x > _max) _max = x;
 
     _centroids.add(Centroid(x, w));
-    _totalWeight += w;
+    _totalWeight = nextWeight;
 
     if (_centroids.length > delta * 10) {
       compress();
@@ -75,6 +84,8 @@ class TDigest {
   /// Merges another T-Digest into this one.
   void merge(TDigest other) {
     if (other._centroids.isEmpty) return;
+    final nextWeight = _totalWeight + other._totalWeight;
+    if (!nextWeight.isFinite) throw ArgumentError('Total weight overflow');
     if (other._min < _min) _min = other._min;
     if (other._max > _max) _max = other._max;
 
@@ -83,7 +94,7 @@ class TDigest {
         .map((c) => Centroid(c.mean, c.weight))
         .toList(growable: false);
     _centroids.addAll(incoming);
-    _totalWeight += other._totalWeight;
+    _totalWeight = nextWeight;
     compress();
   }
 
@@ -101,7 +112,9 @@ class TDigest {
 
       final q = weightSoFar / _totalWeight;
       // Scale function limit k1: clusters near tails (q ~ 0 or 1) have small maximum sizes
-      final maxSize = 4.0 * _totalWeight * q * (1.0 - q) / delta;
+      // The dimensionless factor is at most one; scale before division
+      // so finite total mass does not overflow at the factor of four.
+      final maxSize = _totalWeight * (4.0 * q * (1.0 - q)) / delta;
       final proposedWeight = last.weight + curr.weight;
 
       if (proposedWeight <= math.max(1.0, maxSize)) {
