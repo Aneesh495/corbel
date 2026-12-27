@@ -152,6 +152,43 @@ void main() {
       }
     });
 
+
+    test('Date histogram uses floor buckets on both sides of the epoch', () {
+      final local = RAMDirectory();
+      final writer = SegmentWriter(
+        segmentName: '_epoch_boundaries',
+        schema: schema,
+        directory: local,
+      );
+      const values = [-2001, -2000, -1001, -1000, -999, -1, 0, 1, 999, 1000];
+      for (var i = 0; i < values.length; i++) {
+        writer.addDocument(Document.fromMap('d$i', {'created_at': values[i]}));
+      }
+      final segment = SegmentReader.open(info: writer.flush(), directory: local);
+      try {
+        final agg = const DateHistogramAggregation(
+          name: 'seconds', field: 'created_at', interval: Duration(seconds: 1),
+        );
+        final collector = agg.newCollector(segment);
+        for (var i = 0; i < segment.maxDoc; i++) {
+          collector.collect(i);
+        }
+        final result = collector.buildResult() as DateHistogramResult;
+        expect(result.buckets, {-3000: 1, -2000: 2, -1000: 3, 0: 3, 1000: 1});
+        final rows = result.toJson()['buckets'] as List;
+        expect(rows.first['key_as_string'], '1969-12-31T23:59:57.000Z');
+        expect(rows.last['key_as_string'], '1970-01-01T00:00:01.000Z');
+        for (final bad in [Duration.zero, const Duration(microseconds: 999),
+                          const Duration(seconds: -1)]) {
+          expect(() => DateHistogramAggregation(
+            name: 'invalid', field: 'created_at', interval: bad,
+          ).newCollector(segment), throwsArgumentError);
+        }
+      } finally {
+        segment.close();
+      }
+    });
+
     test('StatsAggregation calculates count, min, max, avg, and variance', () {
       final statsAgg = const StatsAggregation(
         name: 'price_stats',
