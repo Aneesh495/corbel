@@ -148,7 +148,16 @@ class StatsAggregationResult extends AggregationResult {
 
     // Parallel Welford variance merge
     final delta = (other._center - _center) + (other._offset - _offset);
-    final newOffset = _offset + delta * other.count / newCount;
+    final rightWeight = other.count / newCount;
+    var newOrigin = _center;
+    var newOffset = _offset + delta * rightWeight;
+    // The displacement can overflow even though a convex combination of
+    // two finite segment means remains representable.
+    if ((!delta.isFinite || !newOffset.isFinite || !(newOrigin + newOffset).isFinite) &&
+        avg.isFinite && other.avg.isFinite) {
+      newOrigin = avg * (count / newCount) + other.avg * rightWeight;
+      newOffset = 0.0;
+    }
     final newM2 = m2 + other.m2 + (delta * delta * count * other.count / newCount);
 
     return StatsAggregationResult(
@@ -159,7 +168,7 @@ class StatsAggregationResult extends AggregationResult {
       sum: newSum,
       sumCorrection: newCorrection,
       m2: newM2,
-      meanOrigin: _center,
+      meanOrigin: newOrigin,
       meanOffset: newOffset,
     );
   }

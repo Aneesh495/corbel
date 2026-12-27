@@ -246,6 +246,26 @@ void main() {
       }
     });
 
+    test('Stats merged means remain finite when weighted displacement overflows', () {
+      StatsAggregationResult segment(double value, int count) =>
+          StatsAggregationResult(name: 'mean', count: count, min: value,
+              max: value, sum: value * count, m2: 0.0,
+              meanOrigin: value, meanOffset: 0.0);
+      for (final pair in [
+        (segment(0.0, 2), segment(1e308, 2), 5e307),
+        (segment(-1e308, 1), segment(1e308, 1), 0.0),
+        (segment(-1e308, 1), segment(1e308, 3), 5e307),
+      ]) {
+        final forward = pair.$1.mergeWith(pair.$2) as StatsAggregationResult;
+        final reverse = pair.$2.mergeWith(pair.$1) as StatsAggregationResult;
+        for (final result in [forward, reverse]) {
+          expect(result.avg.isFinite, isTrue);
+          expect(result.avg / 1e308, closeTo(pair.$3 / 1e308, 1e-14));
+          expect(result.variance, double.infinity);
+        }
+      }
+    });
+
     test('Stats summation preserves small signed residual across segment merges', () {
       const high = 9007199254740992;
       final agg = const StatsAggregation(name: 'signed_sum', field: 'price');
