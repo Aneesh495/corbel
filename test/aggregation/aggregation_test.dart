@@ -463,6 +463,31 @@ void main() {
       expect(huge.mean, double.maxFinite);
     });
 
+    test('non-midpoint subnormal centroid interpolation rounds the full value', () {
+      const u = double.minPositive;
+      for (var a = -8; a <= 8; a++) {
+        for (var b = -8; b <= 8; b++) {
+          for (final k in [1, 3]) {
+            // Independent integer quarter-unit oracle, round ties to even.
+            final numerator = (4 - k) * a + k * b;
+            final magnitude = numerator.abs();
+            var rounded = magnitude ~/ 4;
+            final remainder = magnitude % 4;
+            if (remainder > 2 || (remainder == 2 && rounded.isOdd)) rounded++;
+            final expected = (numerator < 0 ? -rounded : rounded) * u;
+            final centroid = Centroid(a * u, (4 - k).toDouble());
+            centroid.add(b * u, k.toDouble());
+            expect(centroid.mean, expected, reason: '$a $b $k');
+          }
+        }
+      }
+      final digest = TDigest();
+      digest.add(u);
+      digest.add(3 * u);
+      expect(digest.quantile(0.375), 2 * u);
+      expect(digest.quantile(0.625), 2 * u);
+    });
+
     test('merging two independent TDigests maintains quantile accuracy', () {
       final td1 = TDigest(delta: 100.0);
       final td2 = TDigest(delta: 100.0);
