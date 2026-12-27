@@ -250,6 +250,28 @@ void main() {
   });
 
   group('TDigest Streaming Percentiles Sketch Tests', () {
+    test('zero-weight observations do not change the digest support or mass', () {
+      final empty = TDigest();
+      empty.add(-100, 0);
+      expect(empty.totalWeight, 0.0);
+      expect(empty.centroidCount, 0);
+      expect(empty.quantile(0.5).isNaN, isTrue);
+      final digest = TDigest();
+      digest.add(10, 1);
+      digest.add(20, 1);
+      digest.add(-100, 0);
+      digest.add(100, -0.0);
+      expect(digest.totalWeight, 2.0);
+      expect(digest.min, 10.0);
+      expect(digest.max, 20.0);
+      expect(digest.quantile(0), 10.0);
+      expect(digest.quantile(1), 20.0);
+      expect(digest.quantile(0.5), 15.0);
+      digest.merge(empty);
+      expect(digest.totalWeight, 2.0);
+      expect(digest.quantile(0), 10.0);
+    });
+
     test('opposite extreme finite centroids retain exact bounded interpolation', () {
       final digest = TDigest();
       digest.add(-1e308);
