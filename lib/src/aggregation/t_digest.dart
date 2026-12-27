@@ -5,6 +5,11 @@ import 'dart:math' as math;
 double _blend(double a, double b, double fraction) {
   if (fraction == 0.0) return a;
   if (fraction == 1.0) return b;
+  if (fraction == 0.5 && a.isFinite && b.isFinite) {
+    // Round the full midpoint rather than a subnormal half-increment.
+    final sum = a + b;
+    return sum.isFinite ? sum * 0.5 : a * 0.5 + b * 0.5;
+  }
   if ((a < 0 && b > 0) || (a > 0 && b < 0)) {
     return (1.0 - fraction) * a + fraction * b;
   }

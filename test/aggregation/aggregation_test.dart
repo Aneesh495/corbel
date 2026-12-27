@@ -331,6 +331,24 @@ void main() {
       expect(source.max, 30.0);
     });
 
+    test('centroid and percentile midpoint round complete subnormal value', () {
+      final u = double.minPositive;
+      for (final a in [-8, -7, -3, 1, 2, 7]) {
+        final b = a + 1;
+        final expected = (a.isEven ? a : b) * u;
+        final centroid = Centroid(a * u, 1.0);
+        centroid.add(b * u, 1.0);
+        expect(centroid.mean, expected);
+        final digest = TDigest();
+        digest.add(a * u);
+        digest.add(b * u);
+        expect(digest.quantile(0.5), expected);
+      }
+      final huge = Centroid(double.maxFinite, 1.0);
+      huge.add(double.maxFinite, 1.0);
+      expect(huge.mean, double.maxFinite);
+    });
+
     test('merging two independent TDigests maintains quantile accuracy', () {
       final td1 = TDigest(delta: 100.0);
       final td2 = TDigest(delta: 100.0);
