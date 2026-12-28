@@ -72,6 +72,46 @@ void main() {
       expect(d2Keys, containsAll(['corbel', 'sorbel', 'core']));
     });
 
+    test('FST fuzzy traversal agrees with literal Unicode scalar edit oracle', () {
+      final alphabet = ['a', 'é', '中', '😀'];
+      final words = <String>[''];
+      var level = <String>[''];
+      for (var length = 1; length <= 3; length++) {
+        level = [for (final prefix in level) for (final c in alphabet) '$prefix$c'];
+        words.addAll(level);
+      }
+      final terms = [for (var i = 1; i < words.length; i++) MapEntry(words[i], i)];
+      final fst = Fst.fromSortedTerms(terms);
+      int distance(String a, String b) {
+        final x = a.runes.toList(), y = b.runes.toList();
+        final matrix = List.generate(x.length + 1,
+            (i) => List<int>.filled(y.length + 1, 0));
+        for (var i = 0; i <= x.length; i++) { matrix[i][0] = i; }
+        for (var j = 0; j <= y.length; j++) { matrix[0][j] = j; }
+        for (var i = 1; i <= x.length; i++) {
+          for (var j = 1; j <= y.length; j++) {
+            final options = [
+              matrix[i - 1][j] + 1, matrix[i][j - 1] + 1,
+              matrix[i - 1][j - 1] + (x[i - 1] == y[j - 1] ? 0 : 1)
+            ]..sort();
+            matrix[i][j] = options.first;
+          }
+        }
+        return matrix.last.last;
+      }
+      for (final target in words) {
+        for (var k = 0; k <= 2; k++) {
+          final expected = Map.fromEntries(terms.where((e) => distance(e.key, target) <= k));
+          final actual = Map.fromEntries(fst.fuzzySearch(target, k));
+          expect(actual, expected, reason: 'Unicode target $target, threshold $k');
+        }
+      }
+      final long = List.filled(256, 'a').join();
+      final altered = long.substring(0, 140) + 'b' + long.substring(141);
+      final longFst = Fst.fromSortedTerms([MapEntry(long, 1), MapEntry(altered, 2)]);
+      expect(longFst.fuzzySearch(long, 1).map((x) => x.key), containsAll([long, altered]));
+    });
+
     test('FST serialization and deserialization round-trip', () {
       final terms = [
         const MapEntry('boolean', 11),

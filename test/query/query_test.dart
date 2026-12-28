@@ -256,6 +256,34 @@ void main() {
       expect(matched, equals([1]));
     });
 
+    test('FuzzyQuery scores Unicode terms with the same scalar edit metric', () {
+      final localDir = RAMDirectory();
+      final localSchema = Schema(fields: {'tag': FieldDefinition.string('tag', docValues: true)});
+      final writer = SegmentWriter(segmentName: '_unicode_fuzzy', schema: localSchema, directory: localDir);
+      for (final (id, term) in [(0, 'café'), (1, 'cafe'), (2, 'c😀'), (3, 'c中')]) {
+        writer.addDocument(Document.fromMap('doc_$id', {'tag': term}));
+      }
+      final localReader = SegmentReader.open(info: writer.flush(), directory: localDir);
+      try {
+        const context = IndexSearchContext(totalDocumentCount: 4, fieldDocCounts: {'tag': 4});
+        final exact = const FuzzyQuery(field: 'tag', term: 'café', maxEdits: 0)
+            .createWeight(context).scorer(localReader)!;
+        expect(exact.nextDoc(), 0);
+        expect(exact.score().isFinite, isTrue);
+        expect(exact.nextDoc(), Scorer.noMoreDocs);
+        final fuzzy = const FuzzyQuery(field: 'tag', term: 'c😀', maxEdits: 1, prefixLength: 1)
+            .createWeight(context).scorer(localReader)!;
+        final hits = <int>[];
+        for (var d = fuzzy.nextDoc(); d != Scorer.noMoreDocs; d = fuzzy.nextDoc()) {
+          hits.add(d);
+          expect(fuzzy.score().isFinite, isTrue);
+        }
+        expect(hits, [2, 3]);
+      } finally {
+        localReader.close();
+      }
+    });
+
     test('NumericRangeQuery filters documents by numeric bounds', () {
       // price between 120 and 250 inclusive
       final nrq = const NumericRangeQuery(
