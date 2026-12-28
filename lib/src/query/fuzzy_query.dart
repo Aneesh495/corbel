@@ -66,24 +66,23 @@ class FuzzyWeight extends Weight {
     final fst = segmentReader.getFst(field);
     if (fst == null) return null;
 
-    final candidates = fst.fuzzySearch(term, maxEdits);
+    final candidates = fst.fuzzySearchWithDistances(term, maxEdits);
     if (candidates.isEmpty) return null;
 
-    final prefix = prefixLength > 0 && prefixLength <= term.length
-        ? term.substring(0, prefixLength)
+    final queryScalars = term.runes.toList();
+    final prefix = prefixLength > 0 && prefixLength <= queryScalars.length
+        ? String.fromCharCodes(queryScalars.take(prefixLength))
         : null;
 
     final matchingClauses = <BooleanClause>[];
     for (final entry in candidates) {
-      final candidateTerm = entry.key;
+      final candidateTerm = entry.term;
       if (prefix != null && !candidateTerm.startsWith(prefix)) {
         continue;
       }
 
-      final dist = _levenshtein(term, candidateTerm);
-      if (dist > maxEdits) continue;
-
-      final similarity = 1.0 - (dist / math.max(term.length, candidateTerm.length));
+      final length = math.max(queryScalars.length, entry.scalarLength);
+      final similarity = length == 0 ? 1.0 : 1.0 - (entry.distance / length);
       final termBoost = query.boost * similarity;
 
       matchingClauses.add(BooleanClause(
@@ -119,33 +118,6 @@ class FuzzyWeight extends Weight {
       score,
       'FuzzyQuery match for "$term" (maxEdits=$maxEdits, prefixLength=$prefixLength)',
     );
-  }
-
-  static int _levenshtein(String s1, String s2) {
-    if (s1 == s2) return 0;
-    if (s1.isEmpty) return s2.length;
-    if (s2.isEmpty) return s1.length;
-
-    var prev = List<int>.generate(s2.length + 1, (i) => i);
-    var curr = List<int>.filled(s2.length + 1, 0);
-
-    for (var i = 0; i < s1.length; i++) {
-      curr[0] = i + 1;
-      for (var j = 0; j < s2.length; j++) {
-        final cost = s1.codeUnitAt(i) == s2.codeUnitAt(j) ? 0 : 1;
-        final deletion = prev[j + 1] + 1;
-        final insertion = curr[j] + 1;
-        final substitution = prev[j] + cost;
-        var m = deletion < insertion ? deletion : insertion;
-        if (substitution < m) m = substitution;
-        curr[j + 1] = m;
-      }
-      final temp = prev;
-      prev = curr;
-      curr = temp;
-    }
-
-    return prev[s2.length];
   }
 
   @override
