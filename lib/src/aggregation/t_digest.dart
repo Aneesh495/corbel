@@ -190,4 +190,61 @@ class TDigest {
     final frac = ((target - previousCenter) / span).clamp(0.0, 1.0).toDouble();
     return _blend(previousMean, _max, frac);
   }
+
+  /// Evaluate a requested set against one frozen compression of the current
+  /// sketch. Query order and duplicates cannot change the underlying digest.
+  /// A single sorted target sweep shares centroid traversal.
+  List<double> quantiles(List<double> probabilities) {
+    final result = List<double>.filled(probabilities.length, double.nan);
+    if (_centroids.isEmpty) return result;
+    final pending = <int>[];
+    for (var i = 0; i < probabilities.length; i++) {
+      final q = probabilities[i];
+      if (q.isNaN) continue;
+      if (q <= 0) {
+        result[i] = _min;
+      } else if (q >= 1) {
+        result[i] = _max;
+      } else {
+        pending.add(i);
+      }
+    }
+    if (pending.isEmpty) return result;
+    final frozen = TDigest(delta: delta);
+    frozen._totalWeight = _totalWeight;
+    frozen._min = _min;
+    frozen._max = _max;
+    frozen._centroids.addAll(_centroids.map((c) => Centroid(c.mean, c.weight)));
+    frozen.compress();
+    pending.sort((a, b) => probabilities[a].compareTo(probabilities[b]));
+    var index = 0;
+    var previousCenter = 0.0;
+    var previousMean = _min;
+    var cumulative = 0.0;
+    for (final c in frozen._centroids) {
+      final center = cumulative + c.weight / 2.0;
+      if (center > previousCenter) {
+        while (index < pending.length) {
+          final i = pending[index];
+          final target = probabilities[i] * _totalWeight;
+          if (target > center) break;
+          result[i] = _blend(previousMean, c.mean,
+              (target - previousCenter) / (center - previousCenter));
+          index++;
+        }
+      }
+      previousCenter = center;
+      previousMean = c.mean;
+      cumulative += c.weight;
+      if (index == pending.length) break;
+    }
+    final span = _totalWeight - previousCenter;
+    while (index < pending.length) {
+      final i = pending[index++];
+      final target = probabilities[i] * _totalWeight;
+      result[i] = span <= 0.0 ? _max : _blend(previousMean, _max,
+          ((target - previousCenter) / span).clamp(0.0, 1.0).toDouble());
+    }
+    return result;
+  }
 }

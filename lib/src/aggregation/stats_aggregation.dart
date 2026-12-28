@@ -286,9 +286,9 @@ class PercentilesAggregationResult extends AggregationResult {
   @override
   Map<String, dynamic> toJson() {
     final values = <String, double>{};
-    for (final p in percents) {
-      final q = p / 100.0;
-      values[p.toString()] = tDigest.quantile(q);
+    final projected = tDigest.quantiles(percents.map((p) => p / 100.0).toList());
+    for (var i = 0; i < percents.length; i++) {
+      values[percents[i].toString()] = projected[i];
     }
     return {'values': values};
   }

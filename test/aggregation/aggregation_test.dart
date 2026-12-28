@@ -12,6 +12,72 @@ import 'package:corbel/src/index/segment_writer.dart';
 import 'package:corbel/src/storage/directory.dart';
 
 void main() {
+  test('frozen percentile projection preserves order and scalar snapshot evidence', () {
+    TDigest source(double delta) {
+      final d = TDigest(delta: delta);
+      for (var i=0;i<137;i++) {
+        d.add(((i*73)%97-48).toDouble(), (i%7+1).toDouble());
+      }
+      return d;
+    }
+    final qs=[0.75,0.0,0.25,0.5,1.0,0.25,-1.0,2.0, double.nan];
+    for (final delta in [5.0,100.0,100000.0]) {
+      final d=source(delta);
+      final before=d.centroidCount;
+      final expected=qs.map((q)=>source(delta).quantile(q)).toList();
+      final actual=d.quantiles(qs);
+      for (var i=0;i<qs.length;i++) {
+        if (expected[i].isNaN) {
+          expect(actual[i].isNaN,isTrue);
+        } else {
+          expect(actual[i],expected[i]);
+        }
+      }
+      expect(d.centroidCount,before);
+      final reversed=d.quantiles(qs.reversed.toList()).reversed.toList();
+      for (var i=0;i<qs.length;i++) {
+        if (actual[i].isNaN) {
+          expect(reversed[i].isNaN,isTrue);
+        } else {
+          expect(reversed[i],actual[i]);
+        }
+      }
+      final aggregate=PercentilesAggregationResult(name:'frozen',percents:[75,25,50],tDigest:d);
+      expect(aggregate.toJson(),aggregate.toJson());
+      expect(d.centroidCount,before);
+    }
+    expect(TDigest().quantiles([0,0.5,1]).every((v)=>v.isNaN),isTrue);
+  });
+
+  test('shared centroid sweep matches repeated scalar scan on fixed support', () {
+    TDigest source(){
+      final d=TDigest(delta:100000);
+      for(var i=0;i<2048;i++) d.add(((i*3571)%8191).toDouble());
+      return d;
+    }
+    final qs=List<double>.generate(257,(i)=>i/256);
+    final old=<int>[], fresh=<int>[];
+    for(var rep=0;rep<5;rep++){
+      final a=source(), b=source();
+      late List<double> left,right;
+      void separate(){
+        final clock=Stopwatch()..start();
+        left=qs.map(a.quantile).toList();
+        old.add(clock.elapsedMicroseconds);
+      }
+      void shared(){
+        final clock=Stopwatch()..start();
+        right=b.quantiles(qs);
+        fresh.add(clock.elapsedMicroseconds);
+      }
+      if(rep.isEven){separate();shared();}else{shared();separate();}
+      expect(left,right);
+      expect(b.centroidCount,2048);
+    }
+    old.sort();fresh.sort();
+    print('Dart 2048 fixed centroids /257 queries: repeated ${old[2]}us shared ${fresh[2]}us; exact equality');
+  });
+
   test('segment statistic reductions reject incompatible named definitions', () {
     const left=StatsAggregationResult(name: 'price', count: 1, min: 1, max: 1, sum: 1, m2: 0);
     const right=StatsAggregationResult(name: 'quantity', count: 1, min: 2, max: 2, sum: 2, m2: 0);
