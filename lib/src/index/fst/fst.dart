@@ -85,46 +85,100 @@ class Fst {
     return results;
   }
 
-  /// Fuzzy search returning terms within Levenshtein edit distance [maxEdits] (1 or 2).
-  List<MapEntry<String, int>> fuzzySearch(String target, int maxEdits) {
-    final results = <MapEntry<String, int>>[];
-    final currentChars = <int>[];
+  /// Fuzzy search using Unicode scalar Levenshtein distance. The byte FST
+  /// representation is unchanged; no edit operation is charged for a
+  /// UTF-8 continuation byte.
+  List<MapEntry<String, int>> fuzzySearch(String target, int maxEdits) =>
+      fuzzySearchWithDistances(target, maxEdits)
+          .map((match) => MapEntry(match.term, match.output)).toList();
 
-    void dfs(FstState state, List<int> prevRow, int acc) {
-      if (state.isFinal && prevRow.last <= maxEdits) {
-        results.add(MapEntry(utf8.decode(currentChars), acc + state.finalOutput));
+  /// Carries the exact accepted distance to the query scorer. Only the
+  /// diagonal band |prefix scalar count - target prefix count| <= maxEdits
+  /// can contain a path with cost at most maxEdits.
+  List<({String term, int output, int distance, int scalarLength})>
+      fuzzySearchWithDistances(String target, int maxEdits) {
+    if (maxEdits < 0) return [];
+    final results = <({String term, int output, int distance, int scalarLength})>[];
+    final targetScalars = target.runes.toList();
+    final currentBytes = <int>[];
+    final outside = maxEdits + 1;
+
+    int at(List<int> row, int start, int col) {
+      final offset = col - start;
+      return offset >= 0 && offset < row.length ? row[offset] : outside;
+    }
+
+    void dfs(FstState state, int depth, int start, List<int> row,
+        int acc, int remaining, int scalarStart) {
+      if (state.isFinal) {
+        if (remaining != 0) throw FormatException('Incomplete UTF-8 FST term');
+        final distance = at(row, start, targetScalars.length);
+        if (distance <= maxEdits) {
+          results.add((term: utf8.decode(currentBytes),
+              output: acc + state.finalOutput, distance: distance, scalarLength: depth));
+        }
       }
-
       for (final arc in state.arcs) {
-        final charCode = arc.label;
-        final currRow = List<int>.filled(target.length + 1, 0);
-        currRow[0] = prevRow[0] + 1;
-
-        var minInRow = currRow[0];
-        for (var col = 1; col <= target.length; col++) {
-          final targetChar = target.codeUnitAt(col - 1);
-          final cost = targetChar == charCode ? 0 : 1;
-          final deletion = prevRow[col] + 1;
-          final insertion = currRow[col - 1] + 1;
-          final substitution = prevRow[col - 1] + cost;
-
-          var m = deletion < insertion ? deletion : insertion;
-          if (substitution < m) m = substitution;
-          currRow[col] = m;
-
-          if (m < minInRow) minInRow = m;
+        final byte = arc.label;
+        currentBytes.add(byte);
+        var pending = remaining;
+        var from = scalarStart;
+        if (remaining == 0) {
+          from = currentBytes.length - 1;
+          if (byte < 0x80) {
+            pending = 0;
+          } else if (byte >= 0xc2 && byte <= 0xdf) {
+            pending = 1;
+          } else if (byte >= 0xe0 && byte <= 0xef) {
+            pending = 2;
+          } else if (byte >= 0xf0 && byte <= 0xf4) {
+            pending = 3;
+          } else {
+            throw FormatException('Invalid UTF-8 leading byte in FST');
+          }
+        } else {
+          if ((byte & 0xc0) != 0x80) throw FormatException('Invalid UTF-8 continuation in FST');
+          pending--;
         }
-
-        if (minInRow <= maxEdits) {
-          currentChars.add(charCode);
-          dfs(arc.target, currRow, acc + arc.output);
-          currentChars.removeLast();
+        if (pending != 0) {
+          // This prefix is not a complete scalar. Reuse the exact same row.
+          dfs(arc.target, depth, start, row, acc + arc.output, pending, from);
+        } else {
+          final scalar = byte < 0x80 && remaining == 0 ? byte
+              : utf8.decode(currentBytes.sublist(from)).runes.single;
+          final nextDepth = depth + 1;
+          final lo = nextDepth > maxEdits ? nextDepth - maxEdits : 0;
+          final hi = nextDepth + maxEdits < targetScalars.length
+              ? nextDepth + maxEdits : targetScalars.length;
+          final next = <int>[];
+          var minCost = outside;
+          for (var col = lo; col <= hi; col++) {
+            var cost = outside;
+            if (col == 0) {
+              cost = nextDepth;
+            } else {
+              final deletion = at(row, start, col) + 1;
+              final insertion = at(next, lo, col - 1) + 1;
+              final substitution = at(row, start, col - 1) +
+                  (targetScalars[col - 1] == scalar ? 0 : 1);
+              if (deletion < cost) cost = deletion;
+              if (insertion < cost) cost = insertion;
+              if (substitution < cost) cost = substitution;
+            }
+            next.add(cost);
+            if (cost < minCost) minCost = cost;
+          }
+          if (minCost <= maxEdits) {
+            dfs(arc.target, nextDepth, lo, next, acc + arc.output, 0, 0);
+          }
         }
+        currentBytes.removeLast();
       }
     }
 
-    final initialRow = List<int>.generate(target.length + 1, (i) => i);
-    dfs(root, initialRow, 0);
+    final initialLength = targetScalars.length < maxEdits
+        ? targetScalars.length : maxEdits;
+    dfs(root, 0, 0, List<int>.generate(initialLength + 1, (i) => i), 0, 0, 0);
     return results;
   }
 
