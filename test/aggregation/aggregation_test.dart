@@ -12,6 +12,26 @@ import 'package:corbel/src/index/segment_writer.dart';
 import 'package:corbel/src/storage/directory.dart';
 
 void main() {
+  test('segment statistic reductions reject incompatible named definitions', () {
+    const left=StatsAggregationResult(name: 'price', count: 1, min: 1, max: 1, sum: 1, m2: 0);
+    const right=StatsAggregationResult(name: 'quantity', count: 1, min: 2, max: 2, sum: 2, m2: 0);
+    const empty=StatsAggregationResult(name: 'quantity', count: 0, min: 0, max: 0, sum: 0, m2: 0);
+    expect(() => left.mergeWith(right), throwsArgumentError);
+    expect(() => left.mergeWith(empty), throwsArgumentError);
+    final digest=TDigest()..add(1);
+    final otherDigest=TDigest()..add(2);
+    final a=PercentilesAggregationResult(name: 'price', percents: [50, 95], tDigest: digest);
+    final b=PercentilesAggregationResult(name: 'price', percents: [50, 99], tDigest: otherDigest);
+    final c=PercentilesAggregationResult(name: 'quantity', percents: [50, 95], tDigest: otherDigest);
+    expect(() => a.mergeWith(b), throwsArgumentError);
+    expect(() => a.mergeWith(c), throwsArgumentError);
+    final same=PercentilesAggregationResult(name: 'price', percents: [50, 95], tDigest: otherDigest);
+    final merged=a.mergeWith(same) as PercentilesAggregationResult;
+    expect(merged.tDigest.totalWeight, 2);
+    expect(merged.tDigest.quantile(0.5), 1.5);
+    expect(digest.totalWeight, 1);
+  });
+
   group('Live Segment Columnar Aggregations', () {
     late RAMDirectory dir;
     late Schema schema;
