@@ -52,6 +52,22 @@ void main() {
       expect(terms, containsAll(['co', 'cor', 'or', 'orb', 'rb', 'rbe', 'be', 'bel', 'el']));
     });
 
+    test('NGramTokenizer never splits supplementary code points', () {
+      const input = 'A😀𐐀B';
+      final tokenizer = NGramTokenizer(input, minGram: 1, maxGram: 2);
+      final tokens = tokenizer.toList();
+      expect(tokens.map((t) => t.term).toList(),
+          equals(['A', 'A😀', '😀', '😀𐐀', '𐐀', '𐐀B', 'B']));
+      expect(tokens.map((t) => t.startOffset).toList(), equals([0, 0, 1, 1, 3, 3, 5]));
+      expect(tokens.map((t) => t.endOffset).toList(), equals([1, 3, 3, 5, 5, 6, 6]));
+      for (final token in tokens) {
+        expect(input.substring(token.startOffset, token.endOffset), token.term);
+      }
+      tokenizer.reset();
+      expect(tokenizer.toTermsList(), tokens.map((t) => t.term).toList());
+      expect(NGramTokenizer('😀', minGram: 2, maxGram: 3).toTermsList(), isEmpty);
+    });
+
     test('CJKTokenizer generates overlapping bi-grams for CJK scripts', () {
       final tokenizer = CJKTokenizer('搜索引擎 search');
       final terms = tokenizer.toTermsList();
