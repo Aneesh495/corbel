@@ -251,7 +251,10 @@ class BooleanScorer extends Scorer {
     required this.boost,
     required this.needsScores,
   }) {
-    _requiredScorers = [...mustScorers, ...filterScorers];
+    // Search the smallest posting list first. Keep the separate MUST/SHOULD
+    // arrays in query order so floating score accumulation is unchanged.
+    _requiredScorers = [...mustScorers, ...filterScorers]
+      ..sort((a, b) => a.cost().compareTo(b.cost()));
   }
 
   @override
@@ -279,6 +282,10 @@ class BooleanScorer extends Scorer {
 
   @override
   int advance(int target) {
+    if (_currentDocId == Scorer.noMoreDocs ||
+        (_currentDocId >= 0 && _currentDocId >= target)) {
+      return _currentDocId;
+    }
     if (_requiredScorers.isNotEmpty) {
       return _advanceConjunction(target);
     } else {
@@ -293,16 +300,16 @@ class BooleanScorer extends Scorer {
     outer:
     while (candidate != Scorer.noMoreDocs) {
       for (final scorer in _requiredScorers) {
-        if (scorer.docId < candidate) {
-          final advanced = scorer.advance(candidate);
-          if (advanced == Scorer.noMoreDocs) {
-            _currentDocId = Scorer.noMoreDocs;
-            return Scorer.noMoreDocs;
-          }
-          if (advanced > candidate) {
-            candidate = advanced;
-            continue outer;
-          }
+        final advanced = scorer.docId < candidate
+            ? scorer.advance(candidate)
+            : scorer.docId;
+        if (advanced == Scorer.noMoreDocs) {
+          _currentDocId = Scorer.noMoreDocs;
+          return Scorer.noMoreDocs;
+        }
+        if (advanced > candidate) {
+          candidate = advanced;
+          continue outer;
         }
       }
 
@@ -312,8 +319,8 @@ class BooleanScorer extends Scorer {
         continue;
       }
 
-      // Check minimumShouldMatch
-      if (minimumShouldMatch > 0) {
+      // Optional matches still contribute to score when no minimum is set.
+      if (minimumShouldMatch > 0 || (needsScores && shouldScorers.isNotEmpty)) {
         var matchCount = 0;
         for (final s in shouldScorers) {
           if (s.docId < candidate) s.advance(candidate);
