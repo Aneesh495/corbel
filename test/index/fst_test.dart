@@ -107,7 +107,7 @@ void main() {
         }
       }
       final long = List.filled(256, 'a').join();
-      final altered = long.substring(0, 140) + 'b' + long.substring(141);
+      final altered = '${long.substring(0, 140)}b${long.substring(141)}';
       final longFst = Fst.fromSortedTerms([MapEntry(long, 1), MapEntry(altered, 2)]);
       expect(longFst.fuzzySearch(long, 1).map((x) => x.key), containsAll([long, altered]));
     });
