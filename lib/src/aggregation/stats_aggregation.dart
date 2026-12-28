@@ -136,6 +136,9 @@ class StatsAggregationResult extends AggregationResult {
   @override
   AggregationResult mergeWith(AggregationResult other) {
     if (other is! StatsAggregationResult) return this;
+    if (name != other.name) {
+      throw ArgumentError('Cannot merge statistics from different aggregations');
+    }
     if (count == 0) return other;
     if (other.count == 0) return this;
 
@@ -260,6 +263,14 @@ class PercentilesAggregationResult extends AggregationResult {
   @override
   AggregationResult mergeWith(AggregationResult other) {
     if (other is! PercentilesAggregationResult) return this;
+    if (name != other.name || percents.length != other.percents.length) {
+      throw ArgumentError('Cannot merge incompatible percentile aggregations');
+    }
+    for (var i = 0; i < percents.length; i++) {
+      if (percents[i] != other.percents[i]) {
+        throw ArgumentError('Cannot merge different percentile definitions');
+      }
+    }
 
     final mergedDigest = TDigest();
     mergedDigest.merge(tDigest);
