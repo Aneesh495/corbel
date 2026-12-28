@@ -87,6 +87,10 @@ class DateHistogramResult extends AggregationResult {
   AggregationResult mergeWith(AggregationResult other) {
     if (other is! DateHistogramResult) return this;
 
+    if (name != other.name || intervalMs != other.intervalMs ||
+        minDocCount != other.minDocCount) {
+      throw ArgumentError('Cannot merge incompatible date histogram results');
+    }
     final merged = Map<int, int>.from(buckets);
     for (final entry in other.buckets.entries) {
       merged[entry.key] = (merged[entry.key] ?? 0) + entry.value;

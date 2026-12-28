@@ -16,6 +16,7 @@ class RangeBucketSpec {
   String get effectiveKey => key ?? '${from ?? "*"}-${to ?? "*"}';
 
   bool contains(num val) {
+    if (val.isNaN || from?.isNaN == true || to?.isNaN == true) return false;
     if (from != null && val < from!) return false;
     if (to != null && val >= to!) return false;
     return true;
@@ -98,9 +99,21 @@ class RangeAggregationResult extends AggregationResult {
   AggregationResult mergeWith(AggregationResult other) {
     if (other is! RangeAggregationResult) return this;
 
+    if (name != other.name || ranges.length != other.ranges.length ||
+        counts.length != ranges.length || other.counts.length != ranges.length) {
+      throw ArgumentError('Cannot merge incompatible range aggregation results');
+    }
+    for (var i = 0; i < ranges.length; i++) {
+      final left = ranges[i];
+      final right = other.ranges[i];
+      if (left.effectiveKey != right.effectiveKey ||
+          left.from != right.from || left.to != right.to) {
+        throw ArgumentError('Cannot merge different range bucket definitions');
+      }
+    }
     final mergedCounts = List<int>.filled(ranges.length, 0);
     for (var i = 0; i < ranges.length; i++) {
-      mergedCounts[i] = counts[i] + (i < other.counts.length ? other.counts[i] : 0);
+      mergedCounts[i] = counts[i] + other.counts[i];
     }
 
     return RangeAggregationResult(
