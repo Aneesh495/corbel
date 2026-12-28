@@ -52,7 +52,9 @@ void main() {
   test('shared centroid sweep matches repeated scalar scan on fixed support', () {
     TDigest source(){
       final d=TDigest(delta:100000);
-      for(var i=0;i<2048;i++) d.add(((i*3571)%8191).toDouble());
+      for(var i=0;i<2048;i++) {
+        d.add(((i*3571)%8191).toDouble());
+      }
       return d;
     }
     final qs=List<double>.generate(257,(i)=>i/256);
