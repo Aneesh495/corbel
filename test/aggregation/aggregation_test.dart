@@ -101,6 +101,59 @@ void main() {
       expect(json['sum_other_doc_count'], equals(1));
     });
 
+
+    test('numeric bucket reduction rejects incompatible schemas and unordered values', () {
+      const first = RangeAggregationResult(name: 'price', ranges: [
+        RangeBucketSpec(key: 'low', to: 100),
+        RangeBucketSpec(key: 'high', from: 100),
+      ], counts: [3, 4]);
+      const compatible = RangeAggregationResult(name: 'price', ranges: [
+        RangeBucketSpec(key: 'low', to: 100),
+        RangeBucketSpec(key: 'high', from: 100),
+      ], counts: [2, 1]);
+      expect((first.mergeWith(compatible) as RangeAggregationResult).counts, [5, 5]);
+      for (final other in [
+        const RangeAggregationResult(name: 'price', ranges: [
+          RangeBucketSpec(key: 'low', to: 90),
+          RangeBucketSpec(key: 'high', from: 90),
+        ], counts: [2, 1]),
+        const RangeAggregationResult(name: 'price', ranges: [
+          RangeBucketSpec(key: 'high', from: 100),
+          RangeBucketSpec(key: 'low', to: 100),
+        ], counts: [2, 1]),
+        const RangeAggregationResult(name: 'price', ranges: [
+          RangeBucketSpec(key: 'low', to: 100),
+        ], counts: [2]),
+        const RangeAggregationResult(name: 'different', ranges: [
+          RangeBucketSpec(key: 'low', to: 100),
+          RangeBucketSpec(key: 'high', from: 100),
+        ], counts: [2, 1]),
+      ]) {
+        expect(() => first.mergeWith(other), throwsArgumentError);
+      }
+      expect(const RangeBucketSpec(from: 1, to: 10).contains(double.nan), isFalse);
+      expect(const RangeBucketSpec().contains(double.nan), isFalse);
+      expect(const RangeBucketSpec(from: 1, to: 10).contains(1), isTrue);
+      expect(const RangeBucketSpec(from: 1, to: 10).contains(10), isFalse);
+    });
+
+    test('date buckets cannot merge differently configured intervals or floors', () {
+      const first = DateHistogramResult(
+        name: 'date', intervalMs: 1000, minDocCount: 0, buckets: {0: 2},
+      );
+      const compatible = DateHistogramResult(
+        name: 'date', intervalMs: 1000, minDocCount: 0, buckets: {0: 3, 1000: 1},
+      );
+      expect((first.mergeWith(compatible) as DateHistogramResult).buckets, {0: 5, 1000: 1});
+      for (final other in [
+        const DateHistogramResult(name: 'date', intervalMs: 2000, minDocCount: 0, buckets: {0: 3}),
+        const DateHistogramResult(name: 'date', intervalMs: 1000, minDocCount: 1, buckets: {0: 3}),
+        const DateHistogramResult(name: 'other', intervalMs: 1000, minDocCount: 0, buckets: {0: 3}),
+      ]) {
+        expect(() => first.mergeWith(other), throwsArgumentError);
+      }
+    });
+
     test('RangeAggregation buckets prices into numeric intervals', () {
       final rangeAgg = const RangeAggregation(
         name: 'price_ranges',
