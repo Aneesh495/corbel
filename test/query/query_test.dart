@@ -25,7 +25,86 @@ import 'package:corbel/src/query/wand_scorer.dart';
 import 'package:corbel/src/query/wildcard_query.dart';
 import 'package:corbel/src/storage/directory.dart';
 
+class _CountingPostingScorer extends Scorer {
+  final List<int> docs;
+  final double value;
+  int index = -1;
+  int advances = 0;
+  _CountingPostingScorer(this.docs, this.value);
+
+  @override
+  int get docId => index < 0
+      ? -1
+      : index < docs.length
+          ? docs[index]
+          : Scorer.noMoreDocs;
+  @override
+  double score() => value;
+  @override
+  int nextDoc() => advance(docId + 1);
+  @override
+  int advance(int target) {
+    advances++;
+    while (docId < target && index < docs.length) {
+      index++;
+    }
+    return docId;
+  }
+  @override
+  double cost() => docs.length.toDouble();
+}
+
 void main() {
+  group('Sparse conjunction support', () {
+    test('prepositioned required postings and optional scores stay exact', () {
+      final a = _CountingPostingScorer([1, 4, 8], 2.0);
+      final b = _CountingPostingScorer([4, 8], 3.0);
+      final optional = _CountingPostingScorer([4], 7.0);
+      b.advance(4);
+      final scorer = BooleanScorer(
+        mustScorers: [a, b],
+        filterScorers: [],
+        mustNotScorers: [],
+        shouldScorers: [optional],
+        minimumShouldMatch: 0,
+        boost: 1.0,
+        needsScores: true,
+      );
+      expect(scorer.advance(0), 4);
+      expect(scorer.score(), 12.0);
+      expect(scorer.nextDoc(), 8);
+      expect(scorer.score(), 5.0);
+      expect(scorer.nextDoc(), Scorer.noMoreDocs);
+      expect(scorer.nextDoc(), Scorer.noMoreDocs);
+    });
+
+    test('rarest required posting leads a skewed conjunction', () {
+      final dense = _CountingPostingScorer(
+          List.generate(4096, (i) => i), 2.0);
+      final sparse = _CountingPostingScorer(
+          List.generate(63, (i) => (i + 1) * 64), 3.0);
+      final scorer = BooleanScorer(
+        mustScorers: [dense, sparse],
+        filterScorers: [],
+        mustNotScorers: [],
+        shouldScorers: [],
+        minimumShouldMatch: 0,
+        boost: 1.0,
+        needsScores: true,
+      );
+      final found = <int>[];
+      int doc;
+      while ((doc = scorer.nextDoc()) != Scorer.noMoreDocs) {
+        found.add(doc);
+        expect(scorer.score(), 5.0);
+      }
+      expect(found, sparse.docs);
+      print('Sparse conjunction: ${found.length} actual hits, '
+          '${dense.advances} dense advances, ${sparse.advances} rare advances');
+      expect(dense.advances, lessThanOrEqualTo(sparse.docs.length));
+    });
+  });
+
   group('Query Engine Live Segment Tests', () {
     late RAMDirectory dir;
     late Schema schema;
