@@ -21,18 +21,23 @@ class NGramTokenizer extends TokenStream {
   }
 
   void _buildGrams() {
-    final len = _text.length;
+    // Count Unicode scalar values, but retain Dart string (UTF-16) offsets
+    // for consumers that highlight text using substring().
+    final boundaries = <int>[0];
+    for (final rune in _text.runes) {
+      boundaries.add(boundaries.last + (rune > 0xffff ? 2 : 1));
+    }
+    final len = boundaries.length - 1;
     for (var i = 0; i < len; i++) {
-      for (var n = minGram; n <= maxGram; n++) {
-        if (i + n <= len) {
-          final term = _text.substring(i, i + n);
-          _tokens.add(Token(
-            term: term,
-            startOffset: i,
-            endOffset: i + n,
-            positionIncrement: 1,
-          ));
-        }
+      for (var n = minGram; n <= maxGram && n <= len - i; n++) {
+        final start = boundaries[i];
+        final end = boundaries[i + n];
+        _tokens.add(Token(
+          term: _text.substring(start, end),
+          startOffset: start,
+          endOffset: end,
+          positionIncrement: 1,
+        ));
       }
     }
   }
