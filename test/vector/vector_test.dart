@@ -34,6 +34,19 @@ void main() {
       expect(VectorDistance.cosineDistance(a, c), closeTo(0.0, 0.001));
     });
 
+
+    test('Float32 vector products retain a small residual after cancellation', () {
+      final a = Float32List.fromList([1.152921504606847e18, 1, -1.152921504606847e18, 0]);
+      final b = Float32List.fromList([1, 1, 1, 0]);
+      expect(VectorDistance.dotProduct(a, b), equals(1.0));
+      final expected = 1 / (math.sqrt(2 * a[0] * a[0] + 1) * math.sqrt(3));
+      final actual = VectorDistance.cosineSimilarity(a, b);
+      expect(actual / expected, closeTo(1.0, 1e-12));
+      expect(VectorDistance.compute(VectorDistanceMetric.dotProduct, a, b), equals(-1.0));
+      final c = Float32List.fromList([-a[0], -1, a[0], 0]);
+      expect(VectorDistance.dotProduct(c, b), equals(-1.0));
+    });
+
     test('Manhattan distance', () {
       final a = Float32List.fromList([1.0, 5.0, 2.0]);
       final b = Float32List.fromList([4.0, 1.0, 6.0]);

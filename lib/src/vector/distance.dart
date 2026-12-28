@@ -46,25 +46,24 @@ class VectorDistance {
       throw ArgumentError('Vector dimension mismatch: ${a.length} vs ${b.length}');
     }
 
-    final len = a.length;
+    // Float32 products are exactly representable in binary64. Compensate
+    // their signed sum so a tiny surviving product is not discarded between
+    // two large opposite products. Keep ordinary nonfinite propagation.
     var sum = 0.0;
-    var i = 0;
-
-    final limit = len - 3;
-    while (i < limit) {
-      sum += a[i] * b[i] +
-          a[i + 1] * b[i + 1] +
-          a[i + 2] * b[i + 2] +
-          a[i + 3] * b[i + 3];
-      i += 4;
+    var correction = 0.0;
+    for (var i = 0; i < a.length; i++) {
+      final value = a[i] * b[i];
+      final next = sum + value;
+      if (next.isFinite) {
+        correction += sum.abs() >= value.abs()
+            ? (sum - next) + value
+            : (value - next) + sum;
+      } else {
+        correction = 0.0;
+      }
+      sum = next;
     }
-
-    while (i < len) {
-      sum += a[i] * b[i];
-      i++;
-    }
-
-    return sum;
+    return sum + correction;
   }
 
   /// Cosine similarity: normalized inner product in [-1.0, 1.0].
@@ -73,7 +72,6 @@ class VectorDistance {
       throw ArgumentError('Vector dimension mismatch: ${a.length} vs ${b.length}');
     }
 
-    var dot = 0.0;
     var normA = 0.0;
     var normB = 0.0;
     final len = a.length;
@@ -81,13 +79,12 @@ class VectorDistance {
     for (var i = 0; i < len; i++) {
       final va = a[i];
       final vb = b[i];
-      dot += va * vb;
       normA += va * va;
       normB += vb * vb;
     }
 
     if (normA == 0.0 || normB == 0.0) return 0.0;
-    final sim = dot / (math.sqrt(normA) * math.sqrt(normB));
+    final sim = dotProduct(a, b) / (math.sqrt(normA) * math.sqrt(normB));
     // Clamp to valid range [-1.0, 1.0] against precision drift
     if (sim > 1.0) return 1.0;
     if (sim < -1.0) return -1.0;
