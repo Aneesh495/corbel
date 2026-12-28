@@ -111,7 +111,7 @@ class Fst {
     void dfs(FstState state, int depth, int start, List<int> row,
         int acc, int remaining, int scalarStart) {
       if (state.isFinal) {
-        if (remaining != 0) throw FormatException('Incomplete UTF-8 FST term');
+        if (remaining != 0) throw const FormatException('Incomplete UTF-8 FST term');
         final distance = at(row, start, targetScalars.length);
         if (distance <= maxEdits) {
           results.add((term: utf8.decode(currentBytes),
@@ -134,10 +134,10 @@ class Fst {
           } else if (byte >= 0xf0 && byte <= 0xf4) {
             pending = 3;
           } else {
-            throw FormatException('Invalid UTF-8 leading byte in FST');
+            throw const FormatException('Invalid UTF-8 leading byte in FST');
           }
         } else {
-          if ((byte & 0xc0) != 0x80) throw FormatException('Invalid UTF-8 continuation in FST');
+          if ((byte & 0xc0) != 0x80) throw const FormatException('Invalid UTF-8 continuation in FST');
           pending--;
         }
         if (pending != 0) {
