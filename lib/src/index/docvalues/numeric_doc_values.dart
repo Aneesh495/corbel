@@ -32,18 +32,24 @@ class NumericDocValues {
       if (v > maxVal) maxVal = v;
     }
 
-    // Compute GCD across non-zero deltas
-    var currentGcd = 0;
-    for (var i = 0; i < count; i++) {
-      final delta = values[i] - minVal;
-      if (delta != 0) {
-        currentGcd = currentGcd == 0 ? delta : _gcd(currentGcd, delta);
+    // A signed min/max span may need all 64 bits. In that case retain
+    // modulo-2^64 deltas with GCD 1; signed division would lose the
+    // upper half of the domain. Existing packed layout is unchanged.
+    final span = maxVal - minVal;
+    var currentGcd = 1;
+    var numBits = 64;
+    if (span >= 0) {
+      currentGcd = 0;
+      for (var i = 0; i < count; i++) {
+        final delta = values[i] - minVal;
+        if (delta != 0) {
+          currentGcd = currentGcd == 0 ? delta : _gcd(currentGcd, delta);
+        }
       }
+      if (currentGcd == 0) currentGcd = 1;
+      final maxDividedDelta = span ~/ currentGcd;
+      numBits = maxDividedDelta.bitLength;
     }
-    if (currentGcd == 0) currentGcd = 1;
-
-    final maxDividedDelta = (maxVal - minVal) ~/ currentGcd;
-    final int numBits = maxDividedDelta == 0 ? 0 : maxDividedDelta.bitLength;
 
     out.writeZLong(minVal);
     out.writeVLong(currentGcd);

@@ -74,6 +74,23 @@ void main() {
       }
     });
 
+    test('signed 64-bit ZigZag and variable bytes retain the full integer domain', () {
+      const values = [
+        -0x7fffffffffffffff - 1, -0x7fffffffffffffff, -0x4000000000000000,
+        -1, 0, 1, 0x3fffffffffffffff, 0x4000000000000000, 0x7fffffffffffffff,
+      ];
+      for (final value in values) {
+        expect(VByteCodec.decodeZigZag64(VByteCodec.encodeZigZag64(value)), value);
+        final writer = ByteBufferWriter();
+        VByteCodec.writeZLong(writer, value);
+        final bytes = writer.toBytes();
+        expect(bytes.length, lessThanOrEqualTo(10));
+        final reader = ByteBufferReader(bytes);
+        expect(VByteCodec.readZLong(reader), value);
+        expect(reader.hasRemaining, isFalse);
+      }
+    });
+
     test('signed 64-bit ZigZag decoding preserves the high bit', () {
       const values = [
         -0x7fffffffffffffff - 1, -0x7fffffffffffffff,

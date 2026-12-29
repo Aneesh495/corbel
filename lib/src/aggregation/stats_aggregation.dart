@@ -1,4 +1,6 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
+import '../core/schema.dart';
 import '../index/segment_reader.dart';
 import 't_digest.dart';
 import 'terms_aggregation.dart';
@@ -41,6 +43,7 @@ class _StatsCollector extends AggregationCollector {
   final SegmentReader segmentReader;
 
   dynamic _ndv;
+  final ByteData _floatBits = ByteData(8);
   int _count = 0;
   double _min = double.infinity;
   double _max = -double.infinity;
@@ -61,7 +64,14 @@ class _StatsCollector extends AggregationCollector {
   @override
   void collect(int docId) {
     if (_ndv == null) return;
-    final val = (_ndv.get(docId) as num).toDouble();
+    final raw = _ndv.get(docId) as int;
+    final double val;
+    if (segmentReader.info.schema.fields[field]?.type == FieldType.float64) {
+      _floatBits.setInt64(0, raw);
+      val = _floatBits.getFloat64(0);
+    } else {
+      val = raw.toDouble();
+    }
 
     if (_count == 0) _origin = val;
     _count++;
@@ -222,6 +232,7 @@ class _PercentilesCollector extends AggregationCollector {
 
   final TDigest _tDigest = TDigest();
   dynamic _ndv;
+  final ByteData _floatBits = ByteData(8);
 
   _PercentilesCollector({
     required super.name,
@@ -235,7 +246,14 @@ class _PercentilesCollector extends AggregationCollector {
   @override
   void collect(int docId) {
     if (_ndv == null) return;
-    final val = (_ndv.get(docId) as num).toDouble();
+    final raw = _ndv.get(docId) as int;
+    final double val;
+    if (segmentReader.info.schema.fields[field]?.type == FieldType.float64) {
+      _floatBits.setInt64(0, raw);
+      val = _floatBits.getFloat64(0);
+    } else {
+      val = raw.toDouble();
+    }
     _tDigest.add(val);
   }
 
