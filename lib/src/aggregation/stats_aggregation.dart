@@ -1,4 +1,6 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
+import '../core/schema.dart';
 import '../index/segment_reader.dart';
 import 't_digest.dart';
 import 'terms_aggregation.dart';
@@ -41,6 +43,7 @@ class _StatsCollector extends AggregationCollector {
   final SegmentReader segmentReader;
 
   dynamic _ndv;
+  final ByteData _floatBits = ByteData(8);
   int _count = 0;
   double _min = double.infinity;
   double _max = -double.infinity;
@@ -61,7 +64,14 @@ class _StatsCollector extends AggregationCollector {
   @override
   void collect(int docId) {
     if (_ndv == null) return;
-    final val = (_ndv.get(docId) as num).toDouble();
+    final raw = _ndv.get(docId) as int;
+    final double val;
+    if (segmentReader.info.schema.fields[field]?.type == FieldType.float64) {
+      _floatBits.setInt64(0, raw);
+      val = _floatBits.getFloat64(0);
+    } else {
+      val = raw.toDouble();
+    }
 
     if (_count == 0) _origin = val;
     _count++;
@@ -75,8 +85,22 @@ class _StatsCollector extends AggregationCollector {
     // it from a rounded raw sum loses small variation at large offsets.
     final shifted = val - _origin;
     final delta = shifted - _meanOffset;
-    _meanOffset += delta / _count;
-    _m2 += delta * (shifted - _meanOffset);
+    final previousMean = _origin + _meanOffset;
+    final nextOffset = _meanOffset + delta / _count;
+    if ((!shifted.isFinite || !delta.isFinite || !nextOffset.isFinite ||
+        !(_origin + nextOffset).isFinite) &&
+        previousMean.isFinite && val.isFinite) {
+      // Rebase on a finite convex combination when the relative
+      // displacement itself is unrepresentable. Such a displacement
+      // already implies that the finite-population second moment overflows.
+      final rightWeight = 1.0 / _count;
+      _origin = previousMean * ((_count - 1) / _count) + val * rightWeight;
+      _meanOffset = 0.0;
+      _m2 = double.infinity;
+    } else {
+      _meanOffset = nextOffset;
+      _m2 += delta * (shifted - _meanOffset);
+    }
   }
 
   @override
@@ -222,6 +246,7 @@ class _PercentilesCollector extends AggregationCollector {
 
   final TDigest _tDigest = TDigest();
   dynamic _ndv;
+  final ByteData _floatBits = ByteData(8);
 
   _PercentilesCollector({
     required super.name,
@@ -235,7 +260,14 @@ class _PercentilesCollector extends AggregationCollector {
   @override
   void collect(int docId) {
     if (_ndv == null) return;
-    final val = (_ndv.get(docId) as num).toDouble();
+    final raw = _ndv.get(docId) as int;
+    final double val;
+    if (segmentReader.info.schema.fields[field]?.type == FieldType.float64) {
+      _floatBits.setInt64(0, raw);
+      val = _floatBits.getFloat64(0);
+    } else {
+      val = raw.toDouble();
+    }
     _tDigest.add(val);
   }
 

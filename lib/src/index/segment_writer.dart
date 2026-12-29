@@ -129,12 +129,12 @@ class SegmentWriter {
         while (list.length < docId) {
           list.add(0);
         }
-        if (value is int) {
-          list.add(value);
-        } else if (value is num) {
+        if (def.type == FieldType.float64 && value is num) {
           // Store float64 as bit-cast integer
           final bd = ByteData(8)..setFloat64(0, value.toDouble());
           list.add(bd.getInt64(0));
+        } else if (value is int) {
+          list.add(value);
         } else {
           list.add(0);
         }

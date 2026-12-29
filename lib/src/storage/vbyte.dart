@@ -33,7 +33,7 @@ class VByteCodec {
     var v = value;
     while ((v & ~0x7F) != 0) {
       writer.writeByte((v & 0x7F) | 0x80);
-      v >>= 7;
+      v >>>= 7;
     }
     writer.writeByte(v & 0x7F);
   }
@@ -68,7 +68,7 @@ class VByteCodec {
 
   /// Decodes ZigZag encoded 64-bit integer.
   static int decodeZigZag64(int n) {
-    return (n >> 1) ^ -(n & 1);
+    return (n >>> 1) ^ -(n & 1);
   }
 
   /// Writes signed 32-bit integer using ZigZag + VByte encoding.

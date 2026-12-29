@@ -85,7 +85,7 @@ abstract class IndexOutput {
     var v = value;
     while ((v & ~0x7F) != 0) {
       writeByte((v & 0x7F) | 0x80);
-      v >>= 7;
+      v >>>= 7;
     }
     writeByte(v & 0x7F);
   }
