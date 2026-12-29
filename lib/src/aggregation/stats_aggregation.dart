@@ -85,8 +85,22 @@ class _StatsCollector extends AggregationCollector {
     // it from a rounded raw sum loses small variation at large offsets.
     final shifted = val - _origin;
     final delta = shifted - _meanOffset;
-    _meanOffset += delta / _count;
-    _m2 += delta * (shifted - _meanOffset);
+    final previousMean = _origin + _meanOffset;
+    final nextOffset = _meanOffset + delta / _count;
+    if ((!shifted.isFinite || !delta.isFinite || !nextOffset.isFinite ||
+        !(_origin + nextOffset).isFinite) &&
+        previousMean.isFinite && val.isFinite) {
+      // Rebase on a finite convex combination when the relative
+      // displacement itself is unrepresentable. Such a displacement
+      // already implies that the finite-population second moment overflows.
+      final rightWeight = 1.0 / _count;
+      _origin = previousMean * ((_count - 1) / _count) + val * rightWeight;
+      _meanOffset = 0.0;
+      _m2 = double.infinity;
+    } else {
+      _meanOffset = nextOffset;
+      _m2 += delta * (shifted - _meanOffset);
+    }
   }
 
   @override
