@@ -56,6 +56,55 @@ void main() {
   });
 
   group('Scalar Quantization (SQ8) Tests', () {
+    test('rejects invalid scalar quantizer dimensions and training values', () {
+      expect(() => ScalarQuantizer.train([Float32List(0)]), throwsArgumentError);
+      expect(() => ScalarQuantizer.train([
+        Float32List.fromList([1, 2]),
+        Float32List.fromList([3, 4, 5]),
+      ]), throwsArgumentError);
+      expect(() => ScalarQuantizer.train([
+        Float32List.fromList([1, 2]),
+        Float32List.fromList([3]),
+      ]), throwsArgumentError);
+      expect(() => ScalarQuantizer.train([
+        Float32List.fromList([1, double.nan]),
+      ]), throwsArgumentError);
+      expect(() => ScalarQuantizer(dimension: 0, minVal: 0, maxVal: 1),
+          throwsArgumentError);
+      expect(() => ScalarQuantizer(dimension: 2, minVal: 2, maxVal: 1),
+          throwsArgumentError);
+    });
+
+    test('scalar quantizer requires exact input dimensions', () {
+      final sq = ScalarQuantizer(dimension: 2, minVal: 0, maxVal: 10);
+      final raw = Float32List.fromList([0, 10]);
+      final codes = sq.quantize(raw);
+      expect(codes, [0, 255]);
+      expect(sq.asymmetricSquaredDistance(raw, codes), closeTo(0, 1e-20));
+      for (final n in [1, 3]) {
+        expect(() => sq.dequantize(Uint8List(n)), throwsArgumentError);
+        expect(() => sq.asymmetricSquaredDistance(Float32List(n), codes),
+            throwsArgumentError);
+        expect(() => sq.asymmetricSquaredDistance(raw, Uint8List(n)),
+            throwsArgumentError);
+      }
+      expect(() => sq.quantize(Float32List.fromList([double.infinity, 1])),
+          throwsArgumentError);
+      expect(() => sq.asymmetricSquaredDistance(
+          Float32List.fromList([double.nan, 1]), codes), throwsArgumentError);
+    });
+
+    test('constant scalar quantization decodes every code to its sole level', () {
+      final sq = ScalarQuantizer.train([Float32List.fromList([5, 5])]);
+      final raw = Float32List.fromList([-20, 100]);
+      expect(sq.quantize(raw), [0, 0]);
+      for (final code in [0, 1, 127, 255]) {
+        final codes = Uint8List.fromList([code, code]);
+        expect(sq.dequantize(codes), [5, 5]);
+        expect(sq.asymmetricSquaredDistance(raw, codes), 9650);
+      }
+    });
+
     test('quantize and dequantize preserves relative distances', () {
       final rng = math.Random(123);
       final corpus = List<Float32List>.generate(50, (_) {
