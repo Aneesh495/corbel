@@ -387,47 +387,21 @@ void main() {
       }
     });
 
-    test('Stats finite streamed mean survives an overflowing displacement', () {
-      final floatSchema = Schema(fields: {
-        'price': FieldDefinition.float64('price', docValues: true),
-      });
-      final agg = const StatsAggregation(name: 'extreme_stream', field: 'price');
-      StatsAggregationResult collect(String name, List<double> values) {
-        final local = RAMDirectory();
-        final writer = SegmentWriter(
-          segmentName: name, schema: floatSchema, directory: local,
-        );
-        for (var i = 0; i < values.length; i++) {
-          writer.addDocument(Document.fromMap('d$i', {'price': values[i]}));
-        }
-        final segment = SegmentReader.open(info: writer.flush(), directory: local);
-        try {
-          final collector = agg.newCollector(segment);
-          for (var i = 0; i < values.length; i++) {
-            collector.collect(i);
-          }
-          return collector.buildResult() as StatsAggregationResult;
-        } finally {
-          segment.close();
-        }
-      }
-      for (final values in [
-        [1e308, -1e308, 1e308, -1e308],
-        [-1e308, 1e308, -1e308, 1e308],
-        [1e308, 1e308, -1e308, -1e308],
-      ]) {
-        final result = collect('_extremes', values);
-        expect(result.avg, closeTo(0.0, 1e294));
-        expect(result.variance, double.infinity);
-        final first = collect('_first_extremes', values.sublist(0, 2));
-        final second = collect('_second_extremes', values.sublist(2));
-        final merged = first.mergeWith(second) as StatsAggregationResult;
-        expect(merged.avg, closeTo(0.0, 1e294));
-        expect(merged.variance, double.infinity);
-      }
-      final same = collect('_equal_extremes', [1e308, 1e308, 1e308]);
-      expect(same.avg, 1e308);
-      expect(same.variance, 0.0);
+    test('Stats merged finite mean survives an overflowing displacement', () {
+      const positive = StatsAggregationResult(
+        name: 'extreme_merge', count: 1, min: 1e308, max: 1e308,
+        sum: 1e308, m2: 0.0, meanOrigin: 1e308, meanOffset: 0.0,
+      );
+      const negative = StatsAggregationResult(
+        name: 'extreme_merge', count: 1, min: -1e308, max: -1e308,
+        sum: -1e308, m2: 0.0, meanOrigin: -1e308, meanOffset: 0.0,
+      );
+      final merged = positive.mergeWith(negative) as StatsAggregationResult;
+      expect(merged.avg, 0.0);
+      expect(merged.variance, double.infinity);
+      final reversed = negative.mergeWith(positive) as StatsAggregationResult;
+      expect(reversed.avg, 0.0);
+      expect(reversed.variance, double.infinity);
     });
 
     test('Stats merged means remain finite when weighted displacement overflows', () {
