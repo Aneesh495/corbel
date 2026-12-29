@@ -387,6 +387,40 @@ void main() {
       }
     });
 
+    test('float64 aggregation decodes stored fractional and integer input values', () {
+      final floatSchema = Schema(fields: {
+        'price': FieldDefinition.float64('price', docValues: true),
+      });
+      final local = RAMDirectory();
+      final writer = SegmentWriter(
+        segmentName: '_float_decode', schema: floatSchema, directory: local,
+      );
+      final values = <num>[0.25, 0.5, 0];
+      for (var i = 0; i < values.length; i++) {
+        writer.addDocument(Document.fromMap('d$i', {'price': values[i]}));
+      }
+      final segment = SegmentReader.open(info: writer.flush(), directory: local);
+      try {
+        final stats = const StatsAggregation(name: 'float_stats', field: 'price')
+            .newCollector(segment);
+        final percentiles = const PercentilesAggregation(name: 'float_percentiles', field: 'price')
+            .newCollector(segment);
+        for (var i = 0; i < values.length; i++) {
+          stats.collect(i);
+          percentiles.collect(i);
+        }
+        final result = stats.buildResult() as StatsAggregationResult;
+        final digest = (percentiles.buildResult() as PercentilesAggregationResult).tDigest;
+        expect(result.min, 0.0);
+        expect(result.max, 0.5);
+        expect(result.avg, closeTo(0.25, 1e-15));
+        expect(digest.quantile(0), 0.0);
+        expect(digest.quantile(1), 0.5);
+      } finally {
+        segment.close();
+      }
+    });
+
     test('Stats merged finite mean survives an overflowing displacement', () {
       const positive = StatsAggregationResult(
         name: 'extreme_merge', count: 1, min: 1e308, max: 1e308,
