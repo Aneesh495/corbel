@@ -6,6 +6,7 @@ const refs=JSON.parse(await readFile(dir+"/reference.json","utf8"));
 const browser=await chromium.launch({headless:true});
 try{for(const width of [1280,375]){
  const page=await browser.newPage({viewport:{width,height:800}});const errors=[];page.on("pageerror",e=>errors.push(String(e)));await page.goto(url);await page.waitForFunction(()=>typeof window.corbelQuery==="function");
+ assert.deepEqual(await page.locator("#limit option").allTextContents(),["1","2","3","4","5","6","7","8"]);
  for(const {request,result} of refs){
   await page.locator("#query").fill(request.query);
   await page.locator("#mode").selectOption(request.mode);
