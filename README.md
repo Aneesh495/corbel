@@ -104,7 +104,7 @@ Corbel is a high-throughput, embedded search and vector-relational retrieval eng
   - `Highlighter`: Extracts relevance-scored text passages with sentence boundary snapping and HTML formatting tags.
 
 ### 8. Suggesters and Spell Checking
-- **CompletionSuggester**: Fast weighted prefix Trie and fuzzy Levenshtein autocomplete.
+- **CompletionSuggester**: Weighted prefix trie with optional adjacent transpositions in fuzzy completion. Ranked traversal retains at most the requested result limit and inspects a terminal entry at most once. `suggestWithStats` reports actual visited nodes, entries, distance rows and peak retained results; these counts are not timing claims.
 - **SymSpell**: Symmetric Delete algorithm for ultra-fast single-word and compound sentence spelling correction.
 - **DirectSpellChecker**: Live FST term dictionary query rewriting for "did-you-mean" suggestions without duplicate memory overhead.
 
