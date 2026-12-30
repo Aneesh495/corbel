@@ -26,6 +26,33 @@ void main() {
       expect(nonExistent, isEmpty);
     });
 
+    test('fuzzy prefix honors optional adjacent transpositions', () {
+      final suggester = CompletionSuggester();
+      suggester.add('acbd tail', 12.0);
+      final enabled = suggester.suggest(
+        'abcd',
+        const CompletionOptions(fuzzy: true, prefixLength: 1, maxEdits: 1),
+      );
+      expect(enabled.map((s) => s.text), ['acbd tail']);
+      expect(enabled.single.distance, 1);
+      expect(enabled.single.score, 6.0);
+      final disabled = suggester.suggest(
+        'abcd',
+        const CompletionOptions(
+          fuzzy: true, prefixLength: 1, maxEdits: 1, transpositions: false),
+      );
+      expect(disabled, isEmpty);
+    });
+
+    test('zero limit produces no fuzzy or exact completions', () {
+      final suggester = CompletionSuggester();
+      suggester.add('abcd', 10.0);
+      for (final fuzzy in [false, true]) {
+        expect(suggester.suggest('abc', CompletionOptions(
+          maxResults: 0, fuzzy: fuzzy)), isEmpty);
+      }
+    });
+
     test('fuzzy prefix autocomplete matches across typos', () {
       final suggester = CompletionSuggester();
 
