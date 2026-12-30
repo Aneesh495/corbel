@@ -53,8 +53,11 @@ class CompletionSuggester {
     String prefix, [
     CompletionOptions options = const CompletionOptions(),
   ]) {
+    if (options.maxResults < 0 || options.maxEdits < 0 || options.prefixLength < 0) {
+      throw ArgumentError('Completion controls must be nonnegative.');
+    }
     final cleanPrefix = prefix.trim();
-    if (cleanPrefix.isEmpty) return const [];
+    if (cleanPrefix.isEmpty || options.maxResults == 0) return const [];
 
     if (options.fuzzy) {
       return _fuzzySuggest(cleanPrefix, options);
@@ -122,12 +125,12 @@ class CompletionSuggester {
 
     _fuzzySearchNode(
       node: current,
-      currentWord: fixedPart,
       suffix: suffix,
       previousRow: initialRow,
+      precedingRow: null,
+      previousCode: null,
       maxEdits: options.maxEdits,
       transpositions: options.transpositions,
-      options: options,
       results: results,
     );
 
@@ -146,12 +149,12 @@ class CompletionSuggester {
 
   void _fuzzySearchNode({
     required _TrieNode node,
-    required String currentWord,
     required String suffix,
     required List<int> previousRow,
+    required List<int>? precedingRow,
+    required int? previousCode,
     required int maxEdits,
     required bool transpositions,
-    required CompletionOptions options,
     required List<Suggestion> results,
   }) {
     // If the edit distance at the end of the query suffix is <= maxEdits,
@@ -179,7 +182,6 @@ class CompletionSuggester {
     for (final entry in node.children.entries) {
       final charCode = entry.key;
       final child = entry.value;
-      final charStr = String.fromCharCode(charCode);
 
       final currentRow = List<int>.filled(suffix.length + 1, 0);
       currentRow[0] = previousRow[0] + 1;
@@ -191,17 +193,22 @@ class CompletionSuggester {
             previousRow[col - 1] + (suffix.codeUnitAt(col - 1) == charCode ? 0 : 1);
 
         var cost = math.min(insertCost, math.min(deleteCost, replaceCost));
+        if (transpositions && precedingRow != null && col > 1 &&
+            previousCode == suffix.codeUnitAt(col - 1) &&
+            charCode == suffix.codeUnitAt(col - 2)) {
+          cost = math.min(cost, precedingRow[col - 2] + 1);
+        }
         currentRow[col] = cost;
       }
 
       _fuzzySearchNode(
         node: child,
-        currentWord: currentWord + charStr,
         suffix: suffix,
         previousRow: currentRow,
+        precedingRow: previousRow,
+        previousCode: charCode,
         maxEdits: maxEdits,
         transpositions: transpositions,
-        options: options,
         results: results,
       );
     }
