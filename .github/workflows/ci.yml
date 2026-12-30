@@ -90,3 +90,31 @@ jobs:
           name: finite-integer-rank-study-source
           path: ${{ runner.temp }}/integer-rank-study.tar
           if-no-files-found: error
+
+      - name: Compile and verify isolated completion query source
+        run: |
+          python3 tool/package_completion_query.py "$RUNNER_TEMP/completion-query.tar"
+          python3 tool/package_completion_query.py "$RUNNER_TEMP/completion-query-again.tar"
+          cmp "$RUNNER_TEMP/completion-query.tar" "$RUNNER_TEMP/completion-query-again.tar"
+          mkdir "$RUNNER_TEMP/isolated-completion"
+          tar xf "$RUNNER_TEMP/completion-query.tar" -C "$RUNNER_TEMP/isolated-completion"
+          cd "$RUNNER_TEMP/isolated-completion"
+          python3 - <<'PY'
+          import hashlib, json, pathlib
+          expected = json.loads(pathlib.Path("MANIFEST.json").read_text())
+          actual = {p.as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                    for p in pathlib.Path(".").rglob("*")
+                    if p.is_file() and p.name != "MANIFEST.json"}
+          assert actual == expected and len(actual) == 8
+          print("All eight completion source files exactly bound")
+          PY
+          python3 tool/package_completion_query.py "$RUNNER_TEMP/completion-query-relocated.tar"
+          cmp "$RUNNER_TEMP/completion-query.tar" "$RUNNER_TEMP/completion-query-relocated.tar"
+          dart compile exe bin/completion_query.dart -o "$RUNNER_TEMP/corbel-completion"
+          python3 tool/verify_completion_query.py "$RUNNER_TEMP/corbel-completion"
+      - name: Preserve independently verified completion source kit
+        uses: actions/upload-artifact@v4
+        with:
+          name: completion-query-source
+          path: ${{ runner.temp }}/completion-query.tar
+          if-no-files-found: error
