@@ -23,6 +23,73 @@ class RangeBucketSpec {
   }
 }
 
+/// Selects a single candidate by lower-bound search only when definitions
+/// are provably disjoint, retaining literal multi-match semantics otherwise.
+class RangeBucketMatcher {
+  final List<RangeBucketSpec> ranges;
+  late final List<int>? _ordered;
+
+  RangeBucketMatcher(List<RangeBucketSpec> source)
+      : ranges = List<RangeBucketSpec>.unmodifiable(source) {
+    _ordered = _disjointOrder();
+  }
+
+  bool get usesBinarySearch => _ordered != null;
+
+  List<int>? _disjointOrder() {
+    for (final r in ranges) {
+      if (r.from?.isFinite == false || r.to?.isFinite == false ||
+          (r.from != null && r.to != null && r.from! >= r.to!)) {
+        return null;
+      }
+    }
+    final indices = List<int>.generate(ranges.length, (i) => i);
+    indices.sort((i, j) {
+      final a = ranges[i].from, b = ranges[j].from;
+      if (a == null) return b == null ? i.compareTo(j) : -1;
+      if (b == null) return 1;
+      final cmp = a.compareTo(b);
+      return cmp == 0 ? i.compareTo(j) : cmp;
+    });
+    for (var i = 1; i < indices.length; i++) {
+      final previous = ranges[indices[i - 1]].to;
+      final next = ranges[indices[i]].from;
+      if (previous == null || next == null || previous > next) return null;
+    }
+    return indices;
+  }
+
+  /// Emits original definition indices and returns the number of bucket
+  /// probes for independent operation-count checks.
+  int visitMatches(num val, void Function(int) emit) {
+    if (val.isNaN) return 0;
+    final ordered = _ordered;
+    if (ordered == null) {
+      for (var i = 0; i < ranges.length; i++) {
+        if (ranges[i].contains(val)) emit(i);
+      }
+      return ranges.length;
+    }
+    var low = 0, high = ordered.length, probes = 0;
+    while (low < high) {
+      final mid = low + ((high - low) ~/ 2);
+      final from = ranges[ordered[mid]].from;
+      probes++;
+      if (from == null || from <= val) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    if (low > 0) {
+      final i = ordered[low - 1];
+      probes++;
+      if (ranges[i].contains(val)) emit(i);
+    }
+    return probes;
+  }
+}
+
 /// Aggregation dividing numeric columnar data into defined intervals.
 class RangeAggregation extends Aggregation {
   final String field;
@@ -51,14 +118,17 @@ class _RangeCollector extends AggregationCollector {
   final SegmentReader segmentReader;
 
   final List<int> _counts;
+  final RangeBucketMatcher _matcher;
   dynamic _ndv;
 
   _RangeCollector({
     required super.name,
     required this.field,
-    required this.ranges,
+    required List<RangeBucketSpec> ranges,
     required this.segmentReader,
-  }) : _counts = List<int>.filled(ranges.length, 0) {
+  }) : ranges = List<RangeBucketSpec>.unmodifiable(ranges),
+       _matcher = RangeBucketMatcher(ranges),
+       _counts = List<int>.filled(ranges.length, 0) {
     _ndv = segmentReader.getNumericDocValues(field);
   }
 
@@ -67,11 +137,7 @@ class _RangeCollector extends AggregationCollector {
     if (_ndv == null) return;
     final val = _ndv.get(docId) as num;
 
-    for (var i = 0; i < ranges.length; i++) {
-      if (ranges[i].contains(val)) {
-        _counts[i]++;
-      }
-    }
+    _matcher.visitMatches(val, (i) => _counts[i]++);
   }
 
   @override
