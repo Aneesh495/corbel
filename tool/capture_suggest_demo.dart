@@ -8,6 +8,9 @@ void main() {
   final cases = [
     {'query': 'sea', 'mode': 'exact', 'limit': 3, 'edits': 1},
     {'query': 'databae', 'mode': 'fuzzy', 'limit': 2, 'edits': 1},
+    {'query': 'databsae', 'mode': 'fuzzy', 'limit': 2, 'edits': 1, 'prefixLength': 3, 'transpositions': true},
+    {'query': 'databsae', 'mode': 'fuzzy', 'limit': 2, 'edits': 1, 'prefixLength': 3, 'transpositions': false},
+    {'query': 'databsae', 'mode': 'fuzzy', 'limit': 2, 'edits': 1, 'prefixLength': 0, 'transpositions': true},
     {'query': 'quikc', 'mode': 'spelling', 'limit': 5, 'edits': 2},
     {'query': 'quikc brwon fxo', 'mode': 'compound', 'limit': 4, 'edits': 2},
     {'query': 'xyz', 'mode': 'exact', 'limit': 5, 'edits': 0},
