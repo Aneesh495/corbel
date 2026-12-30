@@ -12,6 +12,44 @@ import 'package:corbel/src/index/segment_writer.dart';
 import 'package:corbel/src/storage/directory.dart';
 
 void main() {
+  test('range bucket binary index preserves literal membership and probe bounds', () {
+    final disjoint = List<RangeBucketSpec>.generate(1024,
+      (i) => RangeBucketSpec(from: i * 3, to: i * 3 + 2)).reversed.toList();
+    final indexed = RangeBucketMatcher(disjoint);
+    expect(indexed.usesBinarySearch, isTrue);
+    var work = 0;
+    for (var value = -2; value <= 3074; value++) {
+      final result = <int>[];
+      final expected = [for (var i = 0; i < disjoint.length; i++)
+        if (disjoint[i].contains(value)) i];
+      final probes = indexed.visitMatches(value, result.add);
+      expect(result, expected);
+      expect(probes, lessThanOrEqualTo(12));
+      work += probes;
+    }
+    expect(work, lessThan(3077 * 12));
+    final bounded = RangeBucketMatcher(const [
+      RangeBucketSpec(from: 10), RangeBucketSpec(to: 0),
+      RangeBucketSpec(from: 0, to: 10),
+    ]);
+    expect(bounded.usesBinarySearch, isTrue);
+    for (final v in [double.negativeInfinity, -1, 0, 9, 10, double.infinity, double.nan]) {
+      final got = <int>[];
+      bounded.visitMatches(v, got.add);
+      expect(got, [for (var i=0; i<bounded.ranges.length; i++)
+        if (bounded.ranges[i].contains(v)) i]);
+    }
+    final overlap = RangeBucketMatcher(const [
+      RangeBucketSpec(from: 0, to: 4), RangeBucketSpec(from: 2, to: 6),
+      RangeBucketSpec(from: 3, to: 3), RangeBucketSpec(from: double.nan),
+    ]);
+    expect(overlap.usesBinarySearch, isFalse);
+    final hits=<int>[];
+    expect(overlap.visitMatches(3, hits.add), 4);
+    expect(hits, [0,1]);
+    print('Native range bucket probes: literal ${3077*1024}, indexed $work');
+  });
+
   test('frozen percentile projection preserves order and scalar snapshot evidence', () {
     TDigest source(double delta) {
       final d = TDigest(delta: delta);
