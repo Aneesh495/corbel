@@ -48,6 +48,16 @@ double _blend(double a, double b, double fraction) {
   return a + fraction * (b - a);
 }
 
+// A tiny represented weight ratio may underflow although its contribution
+// to an extreme finite endpoint remains representable. Multiply by the
+// smaller weight first when possible; otherwise divide the endpoint first.
+double _weightedTerm(double x, double w, double total) {
+  final product = x * w;
+  return product.isFinite && product != 0.0
+      ? product / total
+      : (x / total) * w;
+}
+
 /// Single centroid in a T-Digest cluster holding mean value and cumulative weight.
 class Centroid implements Comparable<Centroid> {
   double mean;
@@ -56,7 +66,23 @@ class Centroid implements Comparable<Centroid> {
   Centroid(this.mean, this.weight);
 
   void add(double x, double w) {
+    final previousWeight = weight;
     weight += w;
+    const minNormal = 2.2250738585072014e-308;
+    if (mean.isFinite && x.isFinite && weight.isFinite &&
+        previousWeight > 0.0 && w > 0.0) {
+      // Use the dominant endpoint as the base. Do not form the
+      // subnormal fraction before applying it to the finite value.
+      if (w <= previousWeight && w / weight < minNormal) {
+        mean += _weightedTerm(x, w, weight) - _weightedTerm(mean, w, weight);
+        return;
+      }
+      if (previousWeight < w && previousWeight / weight < minNormal) {
+        mean = x + (_weightedTerm(mean, previousWeight, weight) -
+            _weightedTerm(x, previousWeight, weight));
+        return;
+      }
+    }
     mean = _blend(mean, x, w / weight);
   }
 
