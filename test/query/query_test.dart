@@ -55,6 +55,94 @@ class _CountingPostingScorer extends Scorer {
 }
 
 void main() {
+  group('Exact phrase position reuse', () {
+    int literal(List<List<int>> positions) {
+      if (positions.isEmpty) return 0;
+      return positions.first.where((p) =>
+          List.generate(positions.length - 1, (i) => i + 1)
+              .every((i) => positions[i].contains(p + i))).length;
+    }
+
+    ({int matches, int probes}) previous(List<List<int>> positions) {
+      var matches = 0, probes = 0;
+      for (final p in positions.first) {
+        var ok = true;
+        for (var i = 1; i < positions.length; i++) {
+          var low = 0, high = positions[i].length - 1;
+          var found = false;
+          while (low <= high) {
+            final mid = low + ((high - low) ~/ 2);
+            final value = positions[i][mid];
+            probes++;
+            if (value == p + i) {
+              found = true;
+              break;
+            }
+            if (value < p + i) {
+              low = mid + 1;
+            } else {
+              high = mid - 1;
+            }
+          }
+          if (!found) {
+            ok = false;
+            break;
+          }
+        }
+        if (ok) matches++;
+      }
+      return (matches: matches, probes: probes);
+    }
+
+    test('adaptive lower bounds preserve exact phrase occurrence counts', () {
+      var state = 123;
+      int next(int n) {
+        state = (state * 1664525 + 1013904223) & 0xffffffff;
+        return (state >>> 8) % n;
+      }
+      for (var trial = 0; trial < 512; trial++) {
+        final lists = List.generate(
+            1 + next(5), (_) => List.generate(next(75), (_) => next(500))..sort());
+        expect(exactPhrasePositionMatches(lists).matches, literal(lists));
+      }
+      expect(exactPhrasePositionMatches([]).matches, 0);
+      expect(exactPhrasePositionMatches([[1, 1, 2], [2, 2, 3]]).matches, 3);
+      expect(exactPhrasePositionMatches([[1, 2, 3], [1, 2, 3], [1, 2, 3]]).matches, 1);
+
+      final dense = List.generate(4, (i) => List.generate(8192, (j) => j + i));
+      final old = previous(dense);
+      final actual = exactPhrasePositionMatches(dense);
+      expect(actual.matches, 8192);
+      expect(actual.matches, old.matches);
+      expect(old.probes, 294957);
+      expect(actual.probes, 73722);
+
+      final sparse = [[7, 50000], List.generate(65536, (i) => i),
+        List.generate(65536, (i) => i)];
+      expect(exactPhrasePositionMatches(sparse), previous(sparse));
+      final oldTimes = <int>[], newTimes = <int>[];
+      for (var i = 0; i < 5; i++) {
+        void measure(bool optimized) {
+          final watch = Stopwatch()..start();
+          for (var repeat = 0; repeat < 10; repeat++) {
+            if (optimized) {
+              expect(exactPhrasePositionMatches(dense).matches, 8192);
+            } else {
+              expect(previous(dense).matches, 8192);
+            }
+          }
+          watch.stop();
+          (optimized ? newTimes : oldTimes).add(watch.elapsedMicroseconds);
+        }
+        measure(i.isOdd);
+        measure(i.isEven);
+      }
+      print('Exact dense phrase: ${old.probes} literal binary probes, '
+          '${actual.probes} adaptive probes; native microseconds / 10 runs '
+          'old=$oldTimes new=$newTimes');
+    });
+  });
+
   group('Sparse conjunction support', () {
     test('prepositioned required postings and optional scores stay exact', () {
       final a = _CountingPostingScorer([1, 4, 8], 2.0);
