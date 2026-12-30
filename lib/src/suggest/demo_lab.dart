@@ -48,15 +48,22 @@ class DemoLab {
       if (limit < 1 || limit > 8 || edits < 0 || edits > 2) {
         throw const FormatException('Controls out of range');
       }
+      final prefix = data['prefixLength'] ?? 3;
+      final swaps = data['transpositions'] ?? true;
+      if (prefix is! int || prefix < 0 || prefix > 8 || swaps is! bool) {
+        throw const FormatException('Invalid fuzzy controls');
+      }
       final List<Suggestion> rows;
+      CompletionReport? report;
       switch (mode) {
         case 'exact':
         case 'fuzzy':
-          rows = completion.suggest(
+          report = completion.suggestWithStats(
             query,
             CompletionOptions(maxResults: limit, fuzzy: mode == 'fuzzy',
-                maxEdits: edits, prefixLength: 3),
+                maxEdits: edits, prefixLength: prefix, transpositions: swaps),
           );
+          rows = report.suggestions;
           break;
         case 'spelling':
           rows = spelling.lookup(query, verbosity: SuggestVerbosity.all,
@@ -73,6 +80,15 @@ class DemoLab {
         'ok': true,
         'query': query,
         'mode': mode,
+        if (mode == 'fuzzy') 'fuzzyControls': {
+          'prefixLength': prefix, 'transpositions': swaps,
+        },
+        if (report != null) 'work': {
+          'visitedNodes': report.visitedNodes,
+          'terminalEntries': report.terminalEntries,
+          'distanceRows': report.distanceRows,
+          'peakRetained': report.peakRetained,
+        },
         'rows': rows.map((value) => {
           'text': value.text, 'score': value.score, 'distance': value.distance,
           'frequency': value.frequency, 'payload': value.payload,
