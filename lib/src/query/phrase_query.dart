@@ -199,27 +199,8 @@ class PhraseScorer extends Scorer {
   }
 
   /// Exact consecutive match counter (pos[i+1] == pos[i] + 1).
-  int _countExactMatches() {
-    final firstPositions = postingsList[0].positions;
-    var matches = 0;
-
-    for (final startPos in firstPositions) {
-      var matched = true;
-      for (var i = 1; i < postingsList.length; i++) {
-        final expectedPos = startPos + i;
-        final targetPositions = postingsList[i].positions;
-        if (!_binarySearchContains(targetPositions, expectedPos)) {
-          matched = false;
-          break;
-        }
-      }
-      if (matched) {
-        matches++;
-      }
-    }
-
-    return matches;
-  }
+  int _countExactMatches() =>
+      exactPhrasePositionMatches(postingsList.map((p) => p.positions).toList()).matches;
 
   /// Slop-tolerant phrase match counter.
   int _countSlopMatches() {
@@ -272,22 +253,6 @@ class PhraseScorer extends Scorer {
     }
   }
 
-  bool _binarySearchContains(List<int> sorted, int target) {
-    var low = 0;
-    var high = sorted.length - 1;
-    while (low <= high) {
-      final mid = (low + high) >>> 1;
-      final val = sorted[mid];
-      if (val == target) return true;
-      if (val < target) {
-        low = mid + 1;
-      } else {
-        high = mid - 1;
-      }
-    }
-    return false;
-  }
-
   @override
   double cost() {
     var minCost = double.infinity;
@@ -296,4 +261,83 @@ class PhraseScorer extends Scorer {
     }
     return minCost;
   }
+}
+
+
+/// Exact positional matching for sorted postings. First-term duplicate
+/// occurrences retain their original multiplicity. Dense lists reuse monotone
+/// lower bounds; very sparse first lists retain independent binary searches.
+/// Probes count actual inspected positions when checking candidate phrases.
+({int matches, int probes}) exactPhrasePositionMatches(List<List<int>> positions) {
+  if (positions.isEmpty || positions.first.isEmpty) {
+    return (matches: 0, probes: 0);
+  }
+  final first = positions.first;
+  final cursors = List<int>.filled(positions.length, 0);
+  final dense = positions.map((p) => first.length * 8 >= p.length).toList();
+  var probes = 0;
+  var matches = 0;
+
+  bool contains(int term, int target) {
+    final list = positions[term];
+    if (!dense[term]) {
+      var low = 0, high = list.length - 1;
+      while (low <= high) {
+        final mid = low + ((high - low) ~/ 2);
+        final v = list[mid];
+        probes++;
+        if (v == target) return true;
+        if (v < target) {
+          low = mid + 1;
+        } else {
+          high = mid - 1;
+        }
+      }
+      return false;
+    }
+
+    final start = cursors[term];
+    if (start >= list.length) return false;
+    final current = list[start];
+    probes++;
+    if (current == target) return true;
+    if (current > target) return false;
+
+    // Gallop from the last lower bound. Consecutive positions need only
+    // a few lookups, while large holes avoid linear scans.
+    var low = start + 1, step = 1;
+    var high = math.min(list.length, start + step);
+    while (high < list.length) {
+      probes++;
+      if (list[high] >= target) break;
+      low = high + 1;
+      step *= 2;
+      high = math.min(list.length, start + step);
+    }
+    while (low < high) {
+      final mid = low + ((high - low) ~/ 2);
+      probes++;
+      if (list[mid] < target) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    cursors[term] = low;
+    if (low >= list.length) return false;
+    probes++;
+    return list[low] == target;
+  }
+
+  for (final start in first) {
+    var matched = true;
+    for (var term = 1; term < positions.length; term++) {
+      if (!contains(term, start + term)) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) matches++;
+  }
+  return (matches: matches, probes: probes);
 }
