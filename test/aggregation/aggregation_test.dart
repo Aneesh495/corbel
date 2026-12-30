@@ -770,6 +770,30 @@ void main() {
       expect(digest.quantile(0.625), 2 * u);
     });
 
+
+    test('centroid retains representable mass when the weight ratio underflows', () {
+      // Independent powers of two: 2^k * 2^-k / 2^k == 2^-k.
+      // The ratio alone is 2^-2k, below binary64's minimum.
+      for (final k in [540, 600, 800, 900, 1000]) {
+        var large = 1.0;
+        var tiny = 1.0;
+        for (var i = 0; i < k; i++) {
+          large *= 2.0;
+          tiny *= 0.5;
+        }
+        expect(tiny / large, 0.0);
+        for (final sign in [-1.0, 1.0]) {
+          final forward = Centroid(0.0, large);
+          forward.add(sign * large, tiny);
+          expect(forward.mean, sign * tiny, reason: 'forward k=$k sign=$sign');
+          final reverse = Centroid(sign * large, tiny);
+          reverse.add(0.0, large);
+          expect(reverse.mean, sign * tiny, reason: 'reverse k=$k sign=$sign');
+          expect(forward.weight, reverse.weight);
+        }
+      }
+    });
+
     test('merging two independent TDigests maintains quantile accuracy', () {
       final td1 = TDigest(delta: 100.0);
       final td2 = TDigest(delta: 100.0);
