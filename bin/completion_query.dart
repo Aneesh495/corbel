@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+// Relative import keeps this entry point compilable without a pubspec or
+// downloaded package configuration in the isolated source kit.
+// ignore: avoid_relative_lib_imports
 import '../lib/src/suggest/query_receipt.dart';
 
 Future<void> main(List<String> arguments) async {
