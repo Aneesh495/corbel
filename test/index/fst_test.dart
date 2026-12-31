@@ -1,7 +1,10 @@
 import 'package:corbel/src/index/fst/fst.dart';
 import 'package:corbel/src/index/fst/fst_builder.dart';
 import 'package:corbel/src/utils/bytes_ref.dart';
+import 'dart:typed_data';
 import 'package:corbel/src/storage/directory.dart';
+import 'package:corbel/src/storage/index_input.dart';
+import 'package:corbel/src/storage/index_output.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -178,6 +181,60 @@ void main() {
       final altered = '${long.substring(0, 140)}b${long.substring(141)}';
       final longFst = Fst.fromSortedTerms([MapEntry(long, 1), MapEntry(altered, 2)]);
       expect(longFst.fuzzySearch(long, 1).map((x) => x.key), containsAll([long, altered]));
+    });
+
+
+    // Tiny local format controls: reject each independently so one early
+    // failure does not hide the remaining structural cases.
+    final invalidRecords = <String, List<int>>{
+      'zero states': [0],
+      'invalid marker': [1, 2, 0, 0],
+      'nonfinal weight': [1, 0, 1, 0],
+      'self-cycle': [1, 0, 0, 1, 97, 0, 0],
+      'duplicate labels': [2, 0, 0, 2, 97, 0, 1, 97, 1, 1, 1, 0, 0],
+      'unordered labels': [2, 0, 0, 2, 98, 0, 1, 97, 0, 1, 1, 0, 0],
+      'invalid target': [2, 0, 0, 1, 97, 0, 2, 1, 0, 0],
+      'unreachable state': [2, 1, 0, 0, 1, 0, 0],
+      'truncated record': [1, 0, 0, 1, 97, 0],
+      'noncanonical count': [0x81, 0, 1, 0, 0],
+      'impossible count': [3, 1, 0, 0],
+    };
+    for (final entry in invalidRecords.entries) {
+      test('persisted dictionary rejects ${entry.key}', () {
+        final input = RAMIndexInput(Uint8List.fromList(entry.value));
+        expect(() => Fst.deserialize(input), throwsFormatException);
+      });
+    }
+
+    test('persisted dictionary rejects nonrepresentable accumulated weights', () {
+      final out = RAMIndexOutput();
+      out.writeVInt(2);
+      out.writeByte(0);
+      out.writeVLong(0);
+      out.writeVInt(1);
+      out.writeByte(97);
+      out.writeVLong(int.parse('9223372036854775807'));
+      out.writeVInt(1);
+      out.writeByte(1);
+      out.writeVLong(1);
+      out.writeVInt(0);
+      final input = RAMIndexInput(out.toByteArray());
+      expect(() => Fst.deserialize(input), throwsFormatException);
+      out.close();
+    });
+
+    test('shared successor remains valid and reading preserves the next record', () {
+      const bytes = [2, 0, 0, 2, 97, 3, 1, 98, 4, 1, 1, 0, 0];
+      final input = RAMIndexInput(Uint8List.fromList([...bytes, 42]));
+      final fst = Fst.deserialize(input);
+      expect(input.readByte(), 42);
+      expect(fst.getString('a'), 3);
+      expect(fst.getString('b'), 4);
+      expect(identical(fst.root.arcs.first.target, fst.root.arcs.last.target), isTrue);
+      final output = RAMIndexOutput();
+      fst.serialize(output);
+      expect(output.toByteArray(), bytes);
+      output.close();
     });
 
     test('FST serialization and deserialization round-trip', () {
