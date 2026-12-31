@@ -235,24 +235,114 @@ class Fst {
     }
   }
 
-  /// Deserializes FST from input stream.
+  /// Deserializes one dictionary record, rejecting malformed local structure
+  /// before publishing a root. The caller owns any bytes following the record.
   static Fst deserialize(IndexInput inp) {
-    final count = inp.readVInt();
+    int readByte() {
+      if (inp.remaining <= 0) {
+        throw const FormatException('Truncated FST record');
+      }
+      return inp.readByte();
+    }
+
+    // The writer uses canonical unsigned base-128 groups. State/arc counts
+    // are 32-bit; nonnegative native int outputs fit in nine 7-bit groups.
+    int readUnsigned(int groups, {bool word32 = false}) {
+      var value = 0;
+      var factor = 1;
+      for (var i = 0; i < groups; i++) {
+        final byte = readByte();
+        final digit = byte & 0x7f;
+        if (word32 && i == 4 && digit > 15) {
+          throw const FormatException('FST count exceeds 32 bits');
+        }
+        value += digit * factor;
+        if ((byte & 0x80) == 0) {
+          if (i > 0 && digit == 0) {
+            throw const FormatException('Noncanonical FST integer');
+          }
+          return value;
+        }
+        if (i + 1 < groups) factor *= 128;
+      }
+      throw const FormatException('FST integer exceeds supported range');
+    }
+
+    int readCount() => readUnsigned(5, word32: true);
+    int readOutput() => readUnsigned(9);
+
+    final count = readCount();
+    // Each state takes at least a marker, a final weight and an arc count.
+    // Tie allocation to the available record bytes, not an unchecked count.
+    if (count < 1 || count > inp.remaining ~/ 3) {
+      throw const FormatException('Invalid FST state count');
+    }
     final states = List<FstState>.generate(count, (_) => FstState());
+    final targets = List<List<int>>.generate(count, (_) => <int>[]);
+    final incoming = List<int>.filled(count, 0);
 
     for (var i = 0; i < count; i++) {
       final s = states[i];
-      s.isFinal = inp.readByte() == 1;
-      s.finalOutput = inp.readVLong();
-      final numArcs = inp.readVInt();
+      final marker = readByte();
+      if (marker != 0 && marker != 1) {
+        throw const FormatException('Invalid FST final marker');
+      }
+      s.isFinal = marker == 1;
+      s.finalOutput = readOutput();
+      if (!s.isFinal && s.finalOutput != 0) {
+        throw const FormatException('Nonfinal FST state has a final weight');
+      }
+      final numArcs = readCount();
+      if (numArcs > 256 || numArcs > inp.remaining ~/ 3) {
+        throw const FormatException('Invalid FST arc count');
+      }
+      var previous = -1;
       for (var a = 0; a < numArcs; a++) {
-        final label = inp.readByte();
-        final output = inp.readVLong();
-        final targetIdx = inp.readVInt();
-        s.addArc(label, states[targetIdx], output);
+        final label = readByte();
+        if (label <= previous) {
+          throw const FormatException('FST labels must strictly increase');
+        }
+        previous = label;
+        final output = readOutput();
+        final targetIdx = readCount();
+        if (targetIdx >= count) {
+          throw const FormatException('FST target outside state table');
+        }
+        targets[i].add(targetIdx);
+        incoming[targetIdx]++;
+        // Wire order has already been checked, so no repeated sort or
+        // duplicate-label replacement is necessary.
+        s.arcs.add(FstArc(label: label, target: states[targetIdx], output: output));
       }
     }
 
+    // Visit from the designated root in topological order. Unreachable
+    // records or directed cycles cannot be consumed by this rooted walk.
+    if (incoming[0] != 0) {
+      throw const FormatException('FST root has an incoming arc');
+    }
+    final ready = <int>[0];
+    final maxPrefix = List<int>.filled(count, 0);
+    for (var next = 0; next < ready.length; next++) {
+      final id = ready[next];
+      final state = states[id];
+      if (state.isFinal && maxPrefix[id] + state.finalOutput < maxPrefix[id]) {
+        throw const FormatException('FST path output exceeds native integer range');
+      }
+      for (var a = 0; a < targets[id].length; a++) {
+        final target = targets[id][a];
+        final weight = maxPrefix[id] + state.arcs[a].output;
+        if (weight < maxPrefix[id]) {
+          throw const FormatException('FST path output exceeds native integer range');
+        }
+        if (weight > maxPrefix[target]) maxPrefix[target] = weight;
+        incoming[target]--;
+        if (incoming[target] == 0) ready.add(target);
+      }
+    }
+    if (ready.length != count) {
+      throw const FormatException('FST contains a cycle or unreachable state');
+    }
     return Fst(states[0]);
   }
 }
