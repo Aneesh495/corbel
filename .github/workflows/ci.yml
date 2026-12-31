@@ -118,3 +118,33 @@ jobs:
           name: completion-query-source
           path: ${{ runner.temp }}/completion-query.tar
           if-no-files-found: error
+
+      - name: Verify isolated weighted dictionary source and wire
+        run: |
+          python3 tool/package_dictionary_query.py "$RUNNER_TEMP/dictionary-query.tar"
+          python3 tool/package_dictionary_query.py "$RUNNER_TEMP/dictionary-query-again.tar"
+          cmp "$RUNNER_TEMP/dictionary-query.tar" "$RUNNER_TEMP/dictionary-query-again.tar"
+          mkdir "$RUNNER_TEMP/isolated-dictionary"
+          tar xf "$RUNNER_TEMP/dictionary-query.tar" -C "$RUNNER_TEMP/isolated-dictionary"
+          cd "$RUNNER_TEMP/isolated-dictionary"
+          python3 - <<'PY'
+          import hashlib, json, pathlib
+          expected = json.loads(pathlib.Path("MANIFEST.json").read_text())
+          actual = {p.as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                    for p in pathlib.Path(".").rglob("*")
+                    if p.is_file() and p.name != "MANIFEST.json"}
+          assert actual == expected and len(actual) == 16
+          print("All 16 weighted dictionary source files exactly bound")
+          PY
+          python3 tool/package_dictionary_query.py "$RUNNER_TEMP/dictionary-query-relocated.tar"
+          cmp "$RUNNER_TEMP/dictionary-query.tar" "$RUNNER_TEMP/dictionary-query-relocated.tar"
+          dart compile exe bin/dictionary_query.dart -o "$RUNNER_TEMP/corbel-dictionary"
+          python3 tool/verify_dictionary_query.py "$RUNNER_TEMP/corbel-dictionary"
+          sha256sum "$RUNNER_TEMP/dictionary-query.tar"
+          wc -c "$RUNNER_TEMP/dictionary-query.tar"
+      - name: Preserve independently verified weighted dictionary source
+        uses: actions/upload-artifact@v4
+        with:
+          name: weighted-dictionary-query-source
+          path: ${{ runner.temp }}/dictionary-query.tar
+          if-no-files-found: error
