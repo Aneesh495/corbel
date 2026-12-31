@@ -1,9 +1,39 @@
 import 'package:corbel/src/index/fst/fst.dart';
+import 'package:corbel/src/index/fst/fst_builder.dart';
+import 'package:corbel/src/utils/bytes_ref.dart';
 import 'package:corbel/src/storage/directory.dart';
 import 'package:test/test.dart';
 
 void main() {
   group('Finite State Transducer (FST) Tests', () {
+
+    test('weighted prefix extension preserves every exact output', () {
+      final entries = [
+        const MapEntry('', 7),
+        const MapEntry('aa', 10),
+        const MapEntry('ab', 20),
+        const MapEntry('aba', 10),
+        const MapEntry('abb', 1),
+        const MapEntry('abc', 35),
+      ];
+      final fst = Fst.fromSortedTerms(entries);
+      for (final entry in entries) {
+        expect(fst.getString(entry.key), entry.value, reason: entry.key);
+      }
+      expect(Map.fromEntries(fst.prefixSearch('ab')),
+          Map.fromEntries(entries.where((e) => e.key.startsWith('ab'))));
+    });
+
+    test('builder rejects duplicate empty keys and negative weights before mutation', () {
+      final builder = FstBuilder();
+      builder.add(BytesRef.empty, 7);
+      expect(() => builder.add(BytesRef.empty, 11), throwsArgumentError);
+      expect(() => builder.add(BytesRef.fromString('a'), -1), throwsArgumentError);
+      builder.add(BytesRef.fromString('a'), 4);
+      expect(Fst(builder.finish()).getString(''), 7);
+      expect(Fst(builder.finish()).getString('a'), 4);
+    });
+
     test('exact lookups across shared prefixes and suffixes', () {
       final terms = [
         const MapEntry('cat', 10),
