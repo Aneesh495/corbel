@@ -8,11 +8,19 @@ class FstBuilder {
   final List<FstState> _frontier = [FstState()];
   final Map<FstState, FstState> _dedupCache = {};
   BytesRef _lastTerm = BytesRef.empty;
+  bool _hasLast = false;
+  FstState? _compiled;
 
   /// Adds a sorted term and its associated output (e.g. postings file offset).
   /// Terms must be strictly greater than preceding terms in lexicographical order.
   void add(BytesRef term, int output) {
-    if (_lastTerm.length > 0 && term.compareTo(_lastTerm) <= 0) {
+    if (_compiled != null) {
+      throw StateError('Cannot add a term after finishing the dictionary');
+    }
+    if (output < 0) {
+      throw ArgumentError.value(output, 'output', 'Must be nonnegative');
+    }
+    if (_hasLast && term.compareTo(_lastTerm) <= 0) {
       throw ArgumentError('Terms must be added in strictly sorted order: got $term after $_lastTerm');
     }
 
@@ -41,6 +49,7 @@ class FstBuilder {
     _pushOutput(prefixLen, term, output);
 
     _lastTerm = term.deepCopy();
+    _hasLast = true;
   }
 
   void _pushOutput(int prefixLen, BytesRef term, int output) {
@@ -51,11 +60,9 @@ class FstBuilder {
       final arc = _frontier[i].findArc(label)!;
       final existingOutput = arc.output;
 
-      if (existingOutput == remainingOutput) {
-        remainingOutput = 0;
-        break;
-      }
-
+      // Even if the remaining output equals this arc's output, every
+      // deeper common-prefix arc still has to be normalized. A residual
+      // of zero does not imply that the next existing arc is zero.
       final common = math.min(existingOutput, remainingOutput);
       final wordDiff = remainingOutput - common;
       final arcDiff = existingOutput - common;
@@ -108,8 +115,12 @@ class FstBuilder {
 
   /// Finalizes construction and returns compiled minimal root state.
   FstState finish() {
+    final previous = _compiled;
+    if (previous != null) return previous;
     _freezeTail(0);
-    return _compileState(_frontier[0]);
+    final root = _compileState(_frontier[0]);
+    _compiled = root;
+    return root;
   }
 
   int _commonPrefixLength(BytesRef a, BytesRef b) {

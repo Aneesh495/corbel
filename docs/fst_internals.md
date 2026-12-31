@@ -17,12 +17,12 @@ Traditional prefix tries only share leading prefixes ($O(N)$ state explosion for
 
 ## 2. Online Minimal Automata Compilation
 
-The compilation algorithm uses a frontier stack (`_frontier`) representing unfinalized states for the current prefix, and an LRU state registry (`_dedupCache`) mapping state signatures to canonical states.
+The compilation algorithm uses a frontier stack (`_frontier`) representing unfinalized states for the current prefix, and a state registry (`_dedupCache`) mapping state signatures to canonical states.
 
 ```
-Input: "cat", output=10
 Input: "car", output=20
 Input: "cars", output=35
+Input: "cat", output=10
 ```
 
 When inserting string $W_{k+1}$ after $W_k$:
@@ -45,4 +45,12 @@ For fuzzy search queries within edit distance $K \in \{1, 2\}$, Corbel intersect
 3. If the minimum edit distance across all columns exceeds $K$, the entire subtree is pruned ($O(1)$ branch cutoff).
 4. When a final state is reached with distance $\le K$, the accumulated term string and postings offset are emitted.
 
-This guarantees sub-millisecond fuzzy lookups across millions of terms.
+Pruning is exact for the bounded edit-distance recurrence; actual elapsed cost depends on term lengths, reachable branches and query limits. The implementation does not establish a universal latency bound.
+
+## 4. Weighted prefix conservation
+
+Each term's value is the sum of its traversed arc outputs and its final state's output. For an existing common-prefix arc of weight a and the new term's remaining value b, replace the arc with min(a,b), add a-min(a,b) to existing accepting suffixes, and carry forward b-min(a,b). The existing path total is unchanged because every accepting suffix crosses either its final output or exactly one adjusted outgoing arc. The new path's assigned prefix plus its remaining value is unchanged by subtraction. Continue through **every** common-prefix arc, even if the new residual becomes zero; a later existing arc can still carry positive weight.
+
+For example, after aa=10 and ab=20, inserting aba=10 must reduce the shared b arc's residual to zero and preserve ab=20 in its final output. Breaking after the shared a arc has exhausted the new residual incorrectly gives aba=20. The literal-map test enumerates 243 dictionaries across five keys with three nonnegative weights, checks exact lookup and prefix results, and round-trips serialization. The empty key is a valid dictionary entry; a separate hasLast state enforces strict ordering for empty and nonempty keys alike. Negative values are rejected because the documented monoid is nonnegative; completed builders return their same canonical root and cannot be mutated by adding further terms.
+
+The frontier is mutable only before freeze; equivalent frozen states are interned using their transitions, outputs and canonical target identities. This is a source-level dictionary invariant rather than a claim of a bounded LRU cache or measured performance.

@@ -1,9 +1,77 @@
 import 'package:corbel/src/index/fst/fst.dart';
+import 'package:corbel/src/index/fst/fst_builder.dart';
+import 'package:corbel/src/utils/bytes_ref.dart';
 import 'package:corbel/src/storage/directory.dart';
 import 'package:test/test.dart';
 
 void main() {
   group('Finite State Transducer (FST) Tests', () {
+
+    test('weighted prefix extension preserves every exact output', () {
+      final entries = [
+        const MapEntry('', 7),
+        const MapEntry('aa', 10),
+        const MapEntry('ab', 20),
+        const MapEntry('aba', 10),
+        const MapEntry('abb', 1),
+        const MapEntry('abc', 35),
+      ];
+      final fst = Fst.fromSortedTerms(entries);
+      for (final entry in entries) {
+        expect(fst.getString(entry.key), entry.value, reason: entry.key);
+      }
+      expect(Map.fromEntries(fst.prefixSearch('ab')),
+          Map.fromEntries(entries.where((e) => e.key.startsWith('ab'))));
+    });
+
+    test('builder rejects duplicate empty keys and negative weights before mutation', () {
+      final builder = FstBuilder();
+      builder.add(BytesRef.empty, 7);
+      expect(() => builder.add(BytesRef.empty, 11), throwsArgumentError);
+      expect(() => builder.add(BytesRef.fromString('a'), -1), throwsArgumentError);
+      builder.add(BytesRef.fromString('a'), 4);
+      final root = builder.finish();
+      expect(Fst(root).getString(''), 7);
+      expect(Fst(root).getString('a'), 4);
+      expect(identical(builder.finish(), root), isTrue);
+      expect(() => builder.add(BytesRef.fromString('b'), 3), throwsStateError);
+      expect(Fst(root).getString('b'), isNull);
+    });
+
+
+    test('finite weighted dictionaries match independent literal maps', () {
+      const keys = ['', 'a', 'aa', 'ab', 'aba'];
+      const weights = [0, 2, 17];
+      var dictionaries = 0;
+      for (var ordinal = 0; ordinal < 243; ordinal++) {
+        var code = ordinal;
+        final entries = <MapEntry<String, int>>[];
+        for (final key in keys) {
+          entries.add(MapEntry(key, weights[code % weights.length]));
+          code ~/= weights.length;
+        }
+        final direct = Map<String, int>.fromEntries(entries);
+        final fst = Fst.fromSortedTerms(entries.reversed.toList());
+        for (final key in keys) {
+          expect(fst.getString(key), direct[key], reason: '$ordinal:$key');
+        }
+        for (final prefix in ['', 'a', 'ab', 'aba', 'z']) {
+          final expected = Map.fromEntries(entries.where((e) => e.key.startsWith(prefix)));
+          expect(Map.fromEntries(fst.prefixSearch(prefix)), expected);
+        }
+        final dir = RAMDirectory();
+        final out = dir.createOutput('weights.fst');
+        fst.serialize(out);
+        out.close();
+        final inp = dir.openInput('weights.fst');
+        final reloaded = Fst.deserialize(inp);
+        inp.close();
+        expect(Map.fromEntries(reloaded.prefixSearch('')), direct);
+        dictionaries++;
+      }
+      expect(dictionaries, 243);
+    });
+
     test('exact lookups across shared prefixes and suffixes', () {
       final terms = [
         const MapEntry('cat', 10),
