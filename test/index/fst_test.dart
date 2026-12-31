@@ -267,6 +267,37 @@ void main() {
       });
     });
 
+    test('fuzzy traversal handles deep Unicode paths and exact edit distances', () {
+      final prefix = List.filled(20000, 'a').join();
+      final target = '${prefix}é中😀z';
+      final variants = <String, int>{
+        target: 0,
+        '${prefix}é中😀x': 1,
+        '${prefix}é中😀zz': 1,
+        '${prefix}é中😀': 1,
+        '${prefix}é中😁z': 1,
+      };
+      final entries = <MapEntry<String, int>>[];
+      var weight = 13;
+      for (final term in variants.keys) {
+        entries.add(MapEntry(term, weight++));
+      }
+      entries.add(MapEntry('${prefix}o中😁x', 99));
+      final fst = Fst.fromSortedTerms(entries);
+      final actual = fst.fuzzySearchWithDistances(target, 1);
+      expect(Map.fromEntries(actual.map((m) => MapEntry(m.term, m.distance))), variants);
+      expect(Map.fromEntries(actual.map((m) => MapEntry(m.term, m.output))),
+          Map.fromEntries(entries.where((e) => variants.containsKey(e.key))));
+      for (final match in actual) {
+        expect(match.scalarLength, match.term.runes.length);
+      }
+      final out = RAMIndexOutput();
+      fst.serialize(out);
+      final restored = Fst.deserialize(RAMIndexInput(out.toByteArray()));
+      expect(restored.fuzzySearchWithDistances(target, 1), actual);
+      expect(restored.fuzzySearchWithDistances(target, 0).single.term, target);
+    });
+
     test('FST serialization and deserialization round-trip', () {
       final terms = [
         const MapEntry('boolean', 11),
