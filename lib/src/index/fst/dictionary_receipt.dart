@@ -37,13 +37,17 @@ Map<String, Object?> dictionaryReceipt(String request) {
   if (json is! Map<String, dynamic> || json.length != 5 ||
       json['version'] != 1 || json['version'] is! int ||
       !json.containsKey('entries') || !json.containsKey('lookups') ||
-      !json.containsKey('prefixes') || !json.containsKey('fuzzy')) _invalid();
+      !json.containsKey('prefixes') || !json.containsKey('fuzzy')) {
+    _invalid();
+  }
   final entries = <MapEntry<String, int>>[];
   final seen = <String>{};
   var termBytes = 0;
   for (final entry in _list(json['entries'], _entriesLimit)) {
     if (entry is! Map<String, dynamic> || entry.length != 2 ||
-        !entry.containsKey('term') || !entry.containsKey('weight')) _invalid();
+        !entry.containsKey('term') || !entry.containsKey('weight')) {
+      _invalid();
+    }
     final term = _term(entry['term']);
     final weight = entry['weight'];
     if (weight is! int || weight < 0 || !seen.add(term)) _invalid();
@@ -56,7 +60,9 @@ Map<String, Object?> dictionaryReceipt(String request) {
   final fuzzy = <({String term, int edits})>[];
   for (final query in _list(json['fuzzy'], _queriesLimit)) {
     if (query is! Map<String, dynamic> || query.length != 2 ||
-        !query.containsKey('term') || !query.containsKey('edits')) _invalid();
+        !query.containsKey('term') || !query.containsKey('edits')) {
+      _invalid();
+    }
     final edits = query['edits'];
     if (edits is! int || edits < 0 || edits > 2) _invalid();
     fuzzy.add((term: _term(query['term']), edits: edits));
