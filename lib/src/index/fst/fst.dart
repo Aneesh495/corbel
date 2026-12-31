@@ -14,6 +14,21 @@ class _TermFrame {
   _TermFrame(this.state, this.output);
 }
 
+class _FuzzyFrame {
+  final FstState state;
+  final int output;
+  final int depth;
+  final int start;
+  final List<int> row;
+  final int remaining;
+  final int scalarStart;
+  int nextArc = 0;
+  bool entered = false;
+
+  _FuzzyFrame(this.state, this.output, this.depth, this.start, this.row,
+      this.remaining, this.scalarStart);
+}
+
 /// Minimal Deterministic Acyclic Finite State Transducer (FST) term dictionary.
 /// Maps byte sequences (terms) to integer outputs (postings file offsets) with prefix and suffix sharing.
 class Fst {
@@ -102,77 +117,98 @@ class Fst {
       return offset >= 0 && offset < row.length ? row[offset] : outside;
     }
 
-    void dfs(FstState state, int depth, int start, List<int> row,
-        int acc, int remaining, int scalarStart) {
-      if (state.isFinal) {
-        if (remaining != 0) throw const FormatException('Incomplete UTF-8 FST term');
-        final distance = at(row, start, targetScalars.length);
-        if (distance <= maxEdits) {
-          results.add((term: utf8.decode(currentBytes),
-              output: acc + state.finalOutput, distance: distance, scalarLength: depth));
+    final initialLength = targetScalars.length < maxEdits
+        ? targetScalars.length : maxEdits;
+    final stack = <_FuzzyFrame>[
+      _FuzzyFrame(root, 0, 0, 0,
+          List<int>.generate(initialLength + 1, (i) => i), 0, 0)
+    ];
+    while (stack.isNotEmpty) {
+      final frame = stack.last;
+      if (!frame.entered) {
+        frame.entered = true;
+        if (frame.state.isFinal) {
+          if (frame.remaining != 0) {
+            throw const FormatException('Incomplete UTF-8 FST term');
+          }
+          final distance = at(frame.row, frame.start, targetScalars.length);
+          if (distance <= maxEdits) {
+            results.add((term: utf8.decode(currentBytes),
+                output: frame.output + frame.state.finalOutput,
+                distance: distance, scalarLength: frame.depth));
+          }
         }
       }
-      for (final arc in state.arcs) {
-        final byte = arc.label;
-        currentBytes.add(byte);
-        var pending = remaining;
-        var from = scalarStart;
-        if (remaining == 0) {
-          from = currentBytes.length - 1;
-          if (byte < 0x80) {
-            pending = 0;
-          } else if (byte >= 0xc2 && byte <= 0xdf) {
-            pending = 1;
-          } else if (byte >= 0xe0 && byte <= 0xef) {
-            pending = 2;
-          } else if (byte >= 0xf0 && byte <= 0xf4) {
-            pending = 3;
-          } else {
-            throw const FormatException('Invalid UTF-8 leading byte in FST');
-          }
+      if (frame.nextArc == frame.state.arcs.length) {
+        stack.removeLast();
+        if (stack.isNotEmpty) currentBytes.removeLast();
+        continue;
+      }
+
+      final arc = frame.state.arcs[frame.nextArc++];
+      final byte = arc.label;
+      currentBytes.add(byte);
+      var pending = frame.remaining;
+      var from = frame.scalarStart;
+      if (frame.remaining == 0) {
+        from = currentBytes.length - 1;
+        if (byte < 0x80) {
+          pending = 0;
+        } else if (byte >= 0xc2 && byte <= 0xdf) {
+          pending = 1;
+        } else if (byte >= 0xe0 && byte <= 0xef) {
+          pending = 2;
+        } else if (byte >= 0xf0 && byte <= 0xf4) {
+          pending = 3;
         } else {
-          if ((byte & 0xc0) != 0x80) throw const FormatException('Invalid UTF-8 continuation in FST');
-          pending--;
+          throw const FormatException('Invalid UTF-8 leading byte in FST');
         }
-        if (pending != 0) {
-          // This prefix is not a complete scalar. Reuse the exact same row.
-          dfs(arc.target, depth, start, row, acc + arc.output, pending, from);
+      } else {
+        if ((byte & 0xc0) != 0x80) {
+          throw const FormatException('Invalid UTF-8 continuation in FST');
+        }
+        pending--;
+      }
+      if (pending != 0) {
+        // Continuation bytes share the immutable row. The scalar count
+        // advances only after the complete UTF-8 scalar is decoded.
+        stack.add(_FuzzyFrame(arc.target, frame.output + arc.output,
+            frame.depth, frame.start, frame.row, pending, from));
+        continue;
+      }
+
+      final scalar = byte < 0x80 && frame.remaining == 0 ? byte
+          : utf8.decode(currentBytes.sublist(from)).runes.single;
+      final nextDepth = frame.depth + 1;
+      final lo = nextDepth > maxEdits ? nextDepth - maxEdits : 0;
+      final hi = nextDepth + maxEdits < targetScalars.length
+          ? nextDepth + maxEdits : targetScalars.length;
+      final next = <int>[];
+      var minCost = outside;
+      for (var col = lo; col <= hi; col++) {
+        var cost = outside;
+        if (col == 0) {
+          cost = nextDepth;
         } else {
-          final scalar = byte < 0x80 && remaining == 0 ? byte
-              : utf8.decode(currentBytes.sublist(from)).runes.single;
-          final nextDepth = depth + 1;
-          final lo = nextDepth > maxEdits ? nextDepth - maxEdits : 0;
-          final hi = nextDepth + maxEdits < targetScalars.length
-              ? nextDepth + maxEdits : targetScalars.length;
-          final next = <int>[];
-          var minCost = outside;
-          for (var col = lo; col <= hi; col++) {
-            var cost = outside;
-            if (col == 0) {
-              cost = nextDepth;
-            } else {
-              final deletion = at(row, start, col) + 1;
-              final insertion = at(next, lo, col - 1) + 1;
-              final substitution = at(row, start, col - 1) +
-                  (targetScalars[col - 1] == scalar ? 0 : 1);
-              if (deletion < cost) cost = deletion;
-              if (insertion < cost) cost = insertion;
-              if (substitution < cost) cost = substitution;
-            }
-            next.add(cost);
-            if (cost < minCost) minCost = cost;
-          }
-          if (minCost <= maxEdits) {
-            dfs(arc.target, nextDepth, lo, next, acc + arc.output, 0, 0);
-          }
+          final deletion = at(frame.row, frame.start, col) + 1;
+          final insertion = at(next, lo, col - 1) + 1;
+          final substitution = at(frame.row, frame.start, col - 1) +
+              (targetScalars[col - 1] == scalar ? 0 : 1);
+          if (deletion < cost) cost = deletion;
+          if (insertion < cost) cost = insertion;
+          if (substitution < cost) cost = substitution;
         }
+        next.add(cost);
+        if (cost < minCost) minCost = cost;
+      }
+      if (minCost <= maxEdits) {
+        stack.add(_FuzzyFrame(arc.target, frame.output + arc.output,
+            nextDepth, lo, next, 0, 0));
+      } else {
         currentBytes.removeLast();
       }
     }
 
-    final initialLength = targetScalars.length < maxEdits
-        ? targetScalars.length : maxEdits;
-    dfs(root, 0, 0, List<int>.generate(initialLength + 1, (i) => i), 0, 0, 0);
     return results;
   }
 

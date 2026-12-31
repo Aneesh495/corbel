@@ -173,8 +173,16 @@ void main() {
       for (final target in words) {
         for (var k = 0; k <= 2; k++) {
           final expected = Map.fromEntries(terms.where((e) => distance(e.key, target) <= k));
-          final actual = Map.fromEntries(fst.fuzzySearch(target, k));
+          final matches = fst.fuzzySearchWithDistances(target, k);
+          final actual = Map.fromEntries(matches.map((m) => MapEntry(m.term, m.output)));
           expect(actual, expected, reason: 'Unicode target $target, threshold $k');
+          final ordered = expected.keys.toList()..sort((a,b) =>
+              BytesRef.fromString(a).compareTo(BytesRef.fromString(b)));
+          expect(matches.map((m) => m.term).toList(), ordered);
+          for (final match in matches) {
+            expect(match.distance, distance(match.term,target));
+            expect(match.scalarLength, match.term.runes.length);
+          }
         }
       }
       final long = List.filled(256, 'a').join();
@@ -265,6 +273,37 @@ void main() {
         expect(fst.prefixSearch(long).map((e) => e.value).toList(), [71, 3]);
         expect(fst.searchMatching((term) => term.startsWith('a')).map((e) => e.value).toList(), [71, 3]);
       });
+    });
+
+    test('fuzzy traversal handles deep Unicode paths and exact edit distances', () {
+      final prefix = List.filled(20000, 'a').join();
+      final target = '$prefix\u00e9中😀z';
+      final variants = <String, int>{
+        target: 0,
+        '$prefix\u00e9中😀x': 1,
+        '$prefix\u00e9中😀zz': 1,
+        '$prefix\u00e9中😀': 1,
+        '$prefix\u00e9中😁z': 1,
+      };
+      final entries = <MapEntry<String, int>>[];
+      var weight = 13;
+      for (final term in variants.keys) {
+        entries.add(MapEntry(term, weight++));
+      }
+      entries.add(MapEntry('${prefix}o中😁x', 99));
+      final fst = Fst.fromSortedTerms(entries);
+      final actual = fst.fuzzySearchWithDistances(target, 1);
+      expect(Map.fromEntries(actual.map((m) => MapEntry(m.term, m.distance))), variants);
+      expect(Map.fromEntries(actual.map((m) => MapEntry(m.term, m.output))),
+          Map.fromEntries(entries.where((e) => variants.containsKey(e.key))));
+      for (final match in actual) {
+        expect(match.scalarLength, match.term.runes.length);
+      }
+      final out = RAMIndexOutput();
+      fst.serialize(out);
+      final restored = Fst.deserialize(RAMIndexInput(out.toByteArray()));
+      expect(restored.fuzzySearchWithDistances(target, 1), actual);
+      expect(restored.fuzzySearchWithDistances(target, 0).single.term, target);
     });
 
     test('FST serialization and deserialization round-trip', () {
