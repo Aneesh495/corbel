@@ -237,6 +237,36 @@ void main() {
       output.close();
     });
 
+
+    group('deep dictionary traversal', () {
+      final long = List.filled(20000, 'a').join();
+      Fst dictionary() => Fst.fromSortedTerms([
+        MapEntry(long, 71),
+        MapEntry('${long}b', 3),
+        const MapEntry('z', 9),
+      ]);
+
+      test('serializes a long valid path without using the call stack', () {
+        final fst = dictionary();
+        final output = RAMIndexOutput();
+        fst.serialize(output);
+        final restored = Fst.deserialize(RAMIndexInput(output.toByteArray()));
+        expect(restored.getString(long), 71);
+        expect(restored.getString('${long}b'), 3);
+        expect(restored.getString('z'), 9);
+        final again = RAMIndexOutput();
+        restored.serialize(again);
+        expect(again.toByteArray(), output.toByteArray());
+      });
+
+      test('enumerates a long valid prefix and predicate in lexical order', () {
+        final fst = dictionary();
+        expect(fst.prefixSearch('').map((e) => e.key).toList(), [long, '${long}b', 'z']);
+        expect(fst.prefixSearch(long).map((e) => e.value).toList(), [71, 3]);
+        expect(fst.searchMatching((term) => term.startsWith('a')).map((e) => e.value).toList(), [71, 3]);
+      });
+    });
+
     test('FST serialization and deserialization round-trip', () {
       final terms = [
         const MapEntry('boolean', 11),
