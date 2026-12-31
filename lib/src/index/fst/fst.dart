@@ -5,6 +5,15 @@ import '../../utils/bytes_ref.dart';
 import 'fst_builder.dart';
 import 'fst_node.dart';
 
+class _TermFrame {
+  final FstState state;
+  final int output;
+  int nextArc = 0;
+  bool entered = false;
+
+  _TermFrame(this.state, this.output);
+}
+
 /// Minimal Deterministic Acyclic Finite State Transducer (FST) term dictionary.
 /// Maps byte sequences (terms) to integer outputs (postings file offsets) with prefix and suffix sharing.
 class Fst {
@@ -66,23 +75,8 @@ class Fst {
       state = arc.target;
     }
 
-    final results = <MapEntry<String, int>>[];
     final currentBytes = <int>[...prefixBytes.bytes.sublist(0, prefixBytes.length)];
-
-    void dfs(FstState s, int currentAcc) {
-      if (s.isFinal) {
-        final termStr = utf8.decode(currentBytes);
-        results.add(MapEntry(termStr, currentAcc + s.finalOutput));
-      }
-      for (final arc in s.arcs) {
-        currentBytes.add(arc.label);
-        dfs(arc.target, currentAcc + arc.output);
-        currentBytes.removeLast();
-      }
-    }
-
-    dfs(state, acc);
-    return results;
+    return _enumerate(state, acc, currentBytes, (_) => true);
   }
 
   /// Fuzzy search using Unicode scalar Levenshtein distance. The byte FST
@@ -184,43 +178,55 @@ class Fst {
 
   /// Traverses all terms in the FST matching [predicate].
   List<MapEntry<String, int>> searchMatching(bool Function(String term) predicate) {
-    final results = <MapEntry<String, int>>[];
-    final currentBytes = <int>[];
+    return _enumerate(root, 0, <int>[], predicate);
+  }
 
-    void dfs(FstState s, int acc) {
-      if (s.isFinal) {
-        final term = utf8.decode(currentBytes);
-        if (predicate(term)) {
-          results.add(MapEntry(term, acc + s.finalOutput));
+  // Retain the term path, not a visited-state set: a shared suffix can
+  // describe many distinct terms, with a different accumulated output.
+  List<MapEntry<String, int>> _enumerate(
+      FstState start, int output, List<int> path,
+      bool Function(String) predicate) {
+    final results = <MapEntry<String, int>>[];
+    final stack = <_TermFrame>[_TermFrame(start, output)];
+    while (stack.isNotEmpty) {
+      final frame = stack.last;
+      if (!frame.entered) {
+        frame.entered = true;
+        if (frame.state.isFinal) {
+          final term = utf8.decode(path);
+          if (predicate(term)) {
+            results.add(MapEntry(term, frame.output + frame.state.finalOutput));
+          }
         }
       }
-      for (final arc in s.arcs) {
-        currentBytes.add(arc.label);
-        dfs(arc.target, acc + arc.output);
-        currentBytes.removeLast();
+      if (frame.nextArc == frame.state.arcs.length) {
+        stack.removeLast();
+        if (stack.isNotEmpty) path.removeLast();
+      } else {
+        final arc = frame.state.arcs[frame.nextArc++];
+        path.add(arc.label);
+        stack.add(_TermFrame(arc.target, frame.output + arc.output));
       }
     }
-
-    dfs(root, 0);
     return results;
   }
 
   /// Serializes FST into output stream.
   void serialize(IndexOutput out) {
-    // Collect all reachable states in topological order
+    // Assign IDs in the former recursive preorder, using identity for the
+    // reachable graph. Push each child in reverse order for deterministic IDs.
     final stateList = <FstState>[];
-    final stateIdMap = <FstState, int>{};
-
-    void visit(FstState s) {
-      if (stateIdMap.containsKey(s)) return;
-      stateIdMap[s] = stateList.length;
-      stateList.add(s);
-      for (final arc in s.arcs) {
-        visit(arc.target);
+    final stateIdMap = Map<FstState, int>.identity();
+    final stack = <FstState>[root];
+    while (stack.isNotEmpty) {
+      final state = stack.removeLast();
+      if (stateIdMap.containsKey(state)) continue;
+      stateIdMap[state] = stateList.length;
+      stateList.add(state);
+      for (var i = state.arcs.length - 1; i >= 0; i--) {
+        stack.add(state.arcs[i].target);
       }
     }
-
-    visit(root);
 
     out.writeVInt(stateList.length);
     for (final s in stateList) {
