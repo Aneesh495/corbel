@@ -269,13 +269,13 @@ void main() {
 
     test('fuzzy traversal handles deep Unicode paths and exact edit distances', () {
       final prefix = List.filled(20000, 'a').join();
-      final target = '${prefix}é中😀z';
+      final target = '$prefix\u00e9中😀z';
       final variants = <String, int>{
         target: 0,
-        '${prefix}é中😀x': 1,
-        '${prefix}é中😀zz': 1,
-        '${prefix}é中😀': 1,
-        '${prefix}é中😁z': 1,
+        '$prefix\u00e9中😀x': 1,
+        '$prefix\u00e9中😀zz': 1,
+        '$prefix\u00e9中😀': 1,
+        '$prefix\u00e9中😁z': 1,
       };
       final entries = <MapEntry<String, int>>[];
       var weight = 13;
