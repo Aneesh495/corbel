@@ -173,8 +173,16 @@ void main() {
       for (final target in words) {
         for (var k = 0; k <= 2; k++) {
           final expected = Map.fromEntries(terms.where((e) => distance(e.key, target) <= k));
-          final actual = Map.fromEntries(fst.fuzzySearch(target, k));
+          final matches = fst.fuzzySearchWithDistances(target, k);
+          final actual = Map.fromEntries(matches.map((m) => MapEntry(m.term, m.output)));
           expect(actual, expected, reason: 'Unicode target $target, threshold $k');
+          final ordered = expected.keys.toList()..sort((a,b) =>
+              BytesRef.fromString(a).compareTo(BytesRef.fromString(b)));
+          expect(matches.map((m) => m.term).toList(), ordered);
+          for (final match in matches) {
+            expect(match.distance, distance(match.term,target));
+            expect(match.scalarLength, match.term.runes.length);
+          }
         }
       }
       final long = List.filled(256, 'a').join();
