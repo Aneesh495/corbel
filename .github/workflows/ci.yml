@@ -85,7 +85,7 @@ jobs:
           ./integer-rank-study demo > standalone-receipt.json
           ./integer-rank-study verify standalone-receipt.json
       - name: Preserve independently verified mathematical source package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: finite-integer-rank-study-source
           path: ${{ runner.temp }}/integer-rank-study.tar
@@ -113,7 +113,7 @@ jobs:
           dart compile exe bin/completion_query.dart -o "$RUNNER_TEMP/corbel-completion"
           python3 tool/verify_completion_query.py "$RUNNER_TEMP/corbel-completion"
       - name: Preserve independently verified completion source kit
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: completion-query-source
           path: ${{ runner.temp }}/completion-query.tar
@@ -143,7 +143,7 @@ jobs:
           sha256sum "$RUNNER_TEMP/dictionary-query.tar"
           wc -c "$RUNNER_TEMP/dictionary-query.tar"
       - name: Preserve independently verified weighted dictionary source
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: weighted-dictionary-query-source
           path: ${{ runner.temp }}/dictionary-query.tar
